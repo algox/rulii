@@ -15,7 +15,7 @@
 
 ---
 
-**📖 Official documentation at [rulii.org](https://rulii.org) or the mirror [here](https://rulii.netlify.app/)**
+**📖 Official documentation at [rulii.org](https://rulii.org)**
 
 **🧪 Sample projects at [rulii-samples](https://github.com/algox/rulii-samples)**
 
