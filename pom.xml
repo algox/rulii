@@ -44,6 +44,7 @@
         <janino.version>3.1.12</janino.version>
         <jakarta.el.api.version>5.0.1</jakarta.el.api.version>
         <expressly.version>5.0.0</expressly.version>
+        <mvel2.version>2.6.0.Final</mvel2.version>
 
         <maven-compiler-plugin.version>3.16.0</maven-compiler-plugin.version>
         <maven-surefire-plugin.version>3.6.0</maven-surefire-plugin.version>
@@ -104,6 +105,14 @@
             <groupId>org.glassfish.expressly</groupId>
             <artifactId>expressly</artifactId>
             <version>${expressly.version}</version>
+            <scope>test</scope>
+        </dependency>
+
+        <!-- MVEL runs through the JSR-223 fallback; test scope only, to keep that working -->
+        <dependency>
+            <groupId>org.mvel</groupId>
+            <artifactId>mvel2</artifactId>
+            <version>${mvel2.version}</version>
             <scope>test</scope>
         </dependency>
 
