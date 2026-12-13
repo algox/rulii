@@ -34,7 +34,7 @@ ruleSet.run(age -> 21, email -> "user@example.com");
 
 ```
 RuleSet.builder()
-  .with(name)                     // required — name must match [A-Za-z][A-Za-z0-9_]*
+  .with(name)                     // required — name must match [a-zA-Z$_][a-zA-Z0-9$_]*
   .with(name, description)        // optional description
   .description(...)               // set/override description after .with()
   .param(name, Type.class)        // declare required input (validated before run)
@@ -46,9 +46,9 @@ RuleSet.builder()
   .rules(rule1, rule2, ...)       // add multiple at once
   .rule(index, rule)              // insert at position
   .stopCondition(condition)       // halt mid-execution when true
-  .finalizer(action)              // always runs after all rules
+  .finalizer(action)              // runs after the rules, also when a rule throws; not when the preCondition is false
   .resultExtractor(function)      // customize what run() returns
-  .errorHandler(function)         // handle exceptions from lifecycle methods
+  .errorHandler(function)         // handle any exception thrown once the RuleSet has started (section 8)
   .validating()                   // shortcut: adds RuleViolations param + throwing finalizer
   .build()
 ```
@@ -58,7 +58,7 @@ RuleSet.builder()
 ## 3. Lifecycle execution order
 
 ```
-preCondition?  →  (false = skip entire RuleSet)
+preCondition?  →  (false = no initializer, no rules, no finalizer; the resultExtractor still runs)
 initializer?
   for each Rule:
     Rule.run(ctx)
@@ -114,6 +114,16 @@ import org.rulii.ruleset.RuleSetConditions;
 .stopCondition(RuleSetConditions.stopOnSkipCount(1))
 ```
 
+Custom stop condition. Name the parameter `ruleSetStatus`, the reserved binding the status is bound under:
+
+```java
+.stopCondition(condition((RuleSetExecutionStatus ruleSetStatus) -> ruleSetStatus.getFailed().size() >= 1))
+```
+
+> The built-in `stopWhen...`/`stopOn...` conditions find the status by type. In a RuleSet that runs inside
+> another RuleSet (a rule action calling `inner.run(ruleContext)`) two statuses are visible and they throw
+> `BindingException: Multiple matches found`. Use a custom condition with the parameter named `ruleSetStatus` there.
+
 Use `RuleSetConditions` as **preConditions** too:
 
 ```java
@@ -137,6 +147,7 @@ Use `RuleSetConditions` as **preConditions** too:
 The `.validating()` shortcut is the standard pattern for field-level validation:
 - Adds a `ruleViolations` param with a `RuleViolations` default
 - Installs a finalizer that throws `ValidationException` if any severe violations exist
+- The default collector lives in the RuleSet's own scope and is gone when `run()` returns (2.3.0). It reaches you only through the `ValidationException`. WARNING and INFO violations do not throw. To read them, or to collect without an exception, pass your own collector: `ruleSet.run(..., ruleViolations -> myViolations)`.
 
 ```java
 RuleSet<?> ruleSet = RuleSet.builder()
@@ -165,11 +176,11 @@ try {
 By default `run()` returns the `RuleSetExecutionStatus` (pass/fail/skip lists). Override to return domain data:
 
 ```java
-RuleSet<String> ruleSet = RuleSet.<String>builder()
+RuleSet<String> ruleSet = RuleSet.builder()
         .with("ClassifyRuleSet")
         .rule(...)
         .resultExtractor(Functions.function(
-                (RuleSetExecutionStatus status) -> status.getPassed().isEmpty() ? "REJECTED" : "APPROVED"
+                (RuleSetExecutionStatus ruleSetStatus) -> ruleSetStatus.getPassed().isEmpty() ? "REJECTED" : "APPROVED"
         ))
         .build();
 
@@ -180,7 +191,7 @@ String decision = ruleSet.run(ctx);
 
 ## 8. Error Handling
 
-Exceptions from **lifecycle methods** (initializer, finalizer) — not from rule conditions — trigger the error handler.
+Any exception thrown once the RuleSet has started triggers the error handler. It can come from the preCondition, the initializer, a rule (its condition or its actions), the stopCondition, the finalizer or the resultExtractor. A rule that returns `false` is a FAIL result, not an error. A missing required `param(...)` and a failing default value are raised before the handler applies. They always propagate as `UnrulyException`.
 
 ### Default behaviour
 - `ValidationException` root cause → rethrown as-is
@@ -188,14 +199,16 @@ Exceptions from **lifecycle methods** (initializer, finalizer) — not from rule
 
 ### Custom error handler
 ```java
-.errorHandler(Functions.function((RuleContext ctx, RuleSet<?> rs, RuleSetExecutionStatus status, Exception ex) -> {
-    log.error("RuleSet [{}] failed: {}", rs.getName(), ex.getMessage());
+.errorHandler(Functions.function((RuleContext ruleContext, RuleSet<?> ruleSet, RuleSetExecutionStatus ruleSetStatus, Exception ex) -> {
+    log.error("RuleSet [{}] failed: {}", ruleSet.getName(), ex.getMessage());
     return null;   // swallow; return a value; or rethrow
 }))
 ```
 
-The handler can receive any subset of `(RuleContext, RuleSet<?>, RuleSetExecutionStatus, Exception)` —
-the framework matches by type, so you only declare the parameters you need:
+The handler can receive any subset of `(RuleContext, RuleSet<?>, RuleSetExecutionStatus, Exception)`.
+Parameters are matched by name first, then by type. Declare only the ones you need and give them the
+reserved names `ruleContext`, `ruleSet`, `ruleSetStatus`, `ex`. A parameter with another name is found by
+type only, which fails with "Multiple matches found" when this RuleSet runs inside another RuleSet:
 
 ```java
 // Minimal — just the exception
@@ -212,11 +225,14 @@ The exception is also accessible as the `"ex"` binding inside the handler's `Rul
 ## 9. Async Execution
 
 ```java
+// runAsync returns CompletableFuture<T> of the RuleSet's own type: declare the result type, not RuleSet<?>
+RuleSet<RuleSetExecutionStatus> ruleSet = RuleSet.builder().with("MyRuleSet").rule(...).build();
+
 // Fire and forget
 CompletableFuture<RuleSetExecutionStatus> future = ruleSet.runAsync(ctx);
 
-// With timeout
-CompletableFuture<RuleSetExecutionStatus> future = ruleSet.runAsync(ctx, 5, TimeUnit.SECONDS);
+// With timeout: the future then fails with TimeoutException
+CompletableFuture<RuleSetExecutionStatus> bounded = ruleSet.runAsync(ctx, 5, TimeUnit.SECONDS);
 
 future.thenAccept(status -> System.out.println("Passed: " + status.getPassed().size()));
 ```
@@ -226,7 +242,8 @@ future.thenAccept(status -> System.out.println("Passed: " + status.getPassed().s
 ## 10. Copy / Mutate an existing RuleSet
 
 ```java
-// Build from an existing RuleSet — copies all settings
+// Build from an existing RuleSet. Copies name, description, params, hooks, result extractor,
+// error handler and rules. Category and tags are not copied: set them again.
 RuleSetBuilder copy = RuleSet.builder().with(existingRuleSet);
 
 // Add or replace rules, then rebuild
@@ -239,8 +256,8 @@ copy.rule(newRule).build();
 
 | Mistake | Fix |
 |---------|-----|
-| Condition returning `false` triggers error handler | It does NOT — only unchecked exceptions from lifecycle methods do |
-| Forgetting `.validating()` when using `ValidationRule` | Without it, violations are collected but never thrown |
+| Condition returning `false` triggers error handler | It does NOT. `false` is a FAIL result. Only an exception does: from a rule, the preCondition, initializer, stopCondition, finalizer or resultExtractor |
+| Forgetting `.validating()` when using `ValidationRule` | Without it there is no `ruleViolations` binding: the first failing validation rule throws `UnrulyException` ("RuleViolations not defined"). Add `.validating()`, or pass your own collector (`run(..., ruleViolations -> myViolations)`) to collect without throwing |
 | Passing a `Bindings` object as a single lambda arg | Pass individual `BindingDeclaration` lambdas: `run(age -> 21, name -> "x")` |
 | Wrong-type binding for a `ValidationRule` | Type mismatch → SKIP (no violation). Use correct type or the rule silently skips |
 | Missing binding for a `ValidationRule` | `NoSuchBindingException` → wrapped in `UnrulyException`. Use `param()` to declare required inputs |

@@ -89,7 +89,7 @@ public class MyCheckValidationRule extends ValueValidationRule {
 ```
 
 ### Key points
-- `@Rule` and `@Description` are required annotations.
+- `@Rule` and `@Description` are on every built-in rule (project convention). The engine enforces neither. Without `@Rule` the rule still builds but is named after the class as written (`MyCheckValidationRule` instead of `myCheckValidationRule`). `@Description` is the rule's description when the builder sets none. Without it the class's simple name is used.
 - Constructor is **package-private** — callers use `builder()`.
 - `isValid()` is only called when `checkType()` passes, so `value` will be an instance of one of `SUPPORTED_TYPES`. However, it may still be `null` (null passes `checkType()`).
 - Wrong-type values → `checkType()` returns `false` → **SKIP** (no violation, no `isValid()` call).
@@ -111,9 +111,10 @@ public class MyCheckValidationRuleBuilder
     public MyCheckValidationRuleBuilder(Function<?> valueFunction) {
         super(valueFunction);
         // Set defaults — can be overridden by callers before .build()
+        // No message(...) here. DEFAULT_MESSAGE is already the rule's fallback: it goes to super(...) in the
+        // rule constructor. A message set on the builder is used as is and skips the MessageResolver.
         errorCode(MyCheckValidationRule.ERROR_CODE);
         severity(Severity.ERROR);
-        message(MyCheckValidationRule.DEFAULT_MESSAGE);
     }
 
     @Override
@@ -136,6 +137,8 @@ MyCheckValidationRule.builder(fn)
   .severity(Severity.WARNING)      // default is ERROR
   .message("Custom message")       // override default message
   .valueName("fieldLabel")         // name used in RuleViolation params (defaults to binding name)
+  .failOnNull(false)               // a null value → SKIP (default true: null reaches isValid())
+  .param("label", "Code")          // extra violation parameter for the message template (2.2.0)
   .name("CustomRuleName")          // override the rule's name
   .description("...")
   .build()                         // returns Rule (wraps the ValidationRule)
@@ -194,7 +197,6 @@ public class MyCheckValidationRuleBuilder
         this.minLength = minLength;
         errorCode(MyCheckValidationRule.ERROR_CODE);
         severity(Severity.ERROR);
-        message(MyCheckValidationRule.DEFAULT_MESSAGE);
     }
 
     @Override
@@ -221,7 +223,8 @@ Override `customizeViolation()` to add extra parameters that can be referenced i
 @Override
 protected void customizeViolation(RuleContext ruleContext, RuleViolationBuilder builder) {
     builder.param("minLength", this.minLength);
-    // Message template can then use {1} to reference minLength
+    // Message template can then use {1}. Positional: {0} is the value, then any builder
+    // .param(...) values, then these. ${minLength} is the stable form.
 }
 
 // DEFAULT_MESSAGE = "Value {0} must be at least {1} characters long."
@@ -255,11 +258,12 @@ Type matching uses `Class.isAssignableFrom()` — specifying `CharSequence.class
 ## Checklist
 
 - [ ] Class annotated with `@Rule` and `@Description`
+- [ ] Both files start with the Apache 2.0 license header (copy it from any existing source file)
 - [ ] Constructor is package-private
 - [ ] Static `builder(Function<?> function)` factory method present
 - [ ] `ERROR_CODE` and `DEFAULT_MESSAGE` constants defined
 - [ ] `isValid()` handles `null` explicitly
 - [ ] `getSupportedTypes()` returns the right types
 - [ ] Builder extends `ValueValidationRuleBuilder<BuilderType, RuleType>`
-- [ ] Builder constructor sets `errorCode`, `severity`, `message` defaults
+- [ ] Builder constructor sets the `errorCode` and `severity` defaults (not `message`: `DEFAULT_MESSAGE` goes to `super(...)` in the rule constructor)
 - [ ] Builder implements `createValueValidationRule()` passing all constructor args

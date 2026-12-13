@@ -16,20 +16,21 @@ Every `rule.run(ctx)` returns a `RuleResult`. Check it first:
 
 ```java
 RuleResult result = rule.run(ctx);
-System.out.println(result.status()); // PASS, FAIL, SKIPPED or ERROR
+System.out.println(result.status()); // PASS, FAIL or SKIPPED (an error is thrown as UnrulyException, not returned)
 ```
 
 | Status | What happened |
 |--------|--------------|
 | `PASS` | preCondition ✓, condition ✓, then-actions ran |
 | `FAIL` | preCondition ✓, condition ✗, otherwise ran |
-| `SKIP` | preCondition returned `false` — rule was bypassed entirely |
+| `SKIPPED` | preCondition returned `false`, so the rule was bypassed entirely |
+| `ERROR` | A condition or action threw. `run()` never returns this status: it throws `UnrulyException`. A `RuleListener` sees it in `onRuleEnd` |
 
 ---
 
-## Step 2 — Diagnose SKIP
+## Step 2 — Diagnose SKIPPED
 
-SKIP means the **preCondition** returned false. For `ValidationRule` subclasses (all 48 built-ins) the preCondition is `checkType()`.
+SKIPPED means the **preCondition** returned false. For `ValueValidationRule` subclasses (all 48 built-ins) the preCondition is `checkType()`. It returns false for a value of an unsupported type. It also returns false for a `null` value when the rule was built with `.failOnNull(false)`. `MustBeDefinedRule` and `MustNotBeDefinedRule` have no preCondition and never skip.
 
 **Common cause: type mismatch.**
 ```java
@@ -40,8 +41,9 @@ bindings.bind("value", Boolean.class, true);
 
 **Fix:** Ensure the binding type matches `getSupportedTypes()` for the rule:
 ```java
-// Check supported types
-System.out.println(rule.getSupportedTypes());  // e.g. [class java.lang.CharSequence]
+// Check supported types (the validation rule object is the Rule's target)
+ValueValidationRule target = rule.getTarget();
+System.out.println(target.getSupportedTypes());  // e.g. [interface java.lang.CharSequence]
 
 // Fix the binding type
 bindings.bind("value", String.class, "hello");
@@ -57,16 +59,15 @@ Condition returned `false`. Verify what value is actually being seen:
 
 ```java
 // 1. Print the binding value directly
-System.out.println(bindings.getValue("fieldName"));
+System.out.println(bindings.getValue("fieldName", Object.class));
 
 // 2. Test the condition in isolation
 boolean result = rule.getCondition().isTrue(fieldName -> actualValue);
 System.out.println("Condition result: " + result);
 
-// 3. For ValidationRules — check isValid() directly
-// (cast to the concrete type)
-NotNullValidationRule vr = ...; // reference before wrapping in Rule.builder()
-System.out.println(vr.isValid(ctx, bindings.getValue("fieldName")));
+// 3. For validation rules: ask the rule object itself (it is the Rule's target)
+ValueValidationRule vr = rule.getTarget();
+System.out.println(vr.check(ctx, bindings.getValue("fieldName")));  // PASS, FAIL or SKIPPED; records no violation
 ```
 
 **Null value:** Most rules return `false` from `isValid(null)` → FAIL. Check for nulls:
@@ -82,8 +83,8 @@ System.out.println("Value is: " + val + " / type: " + (val == null ? "null" : va
 If you see `UnrulyException` wrapping `NoSuchBindingException`:
 
 ```
-org.rulii.model.UnrulyException: ...
-Caused by: org.rulii.bind.NoSuchBindingException: No binding found for name [fieldName]
+org.rulii.model.UnrulyException: Rule(notNullValidationRule) Pre-condition failed.
+Caused by: org.rulii.bind.NoSuchBindingException: Binding with name [fieldName] does not exist
 ```
 
 **Checklist:**
@@ -95,14 +96,14 @@ Caused by: org.rulii.bind.NoSuchBindingException: No binding found for name [fie
 3. Was the binding added to the right `Bindings` instance? (Scoped vs standard)
 4. For `Validators.binding("name")` — is the string the same as the binding name?
 
+**Ordinary (non-validation) rules do not throw for a missing binding.** A parameter with no matching binding gets a default (`null`, or the `@Param(defaultValue = ...)`). So `condition((String name) -> name != null)` quietly FAILs. `condition((Integer age) -> age >= 18)` throws `UnrulyException` whose root cause is a `NullPointerException`, not `NoSuchBindingException`. In a class-based rule, an `Object`-typed parameter with no binding of that name matches every binding by type and fails with `BindingException: Multiple matches found`. In a lambda rule the same parameter gets `null`.
+
 ---
 
 ## Step 5 — Diagnose missing violation (ValidationRule ran but no violation recorded)
 
-**Cause A:** `RuleViolations` binding is not in the context.
+**Cause A:** You are reading a different `RuleViolations` than the one the rule wrote to. The rule's `otherwise()` takes the `RuleViolations` binding by name (`ruleViolations`), else by type. A `.validating()` RuleSet supplies its own when the caller bound none, and reports through the `ValidationException` it throws. If no `RuleViolations` is bound at all, the rule does not stay silent. It throws `UnrulyException` ("RuleViolations not defined..."):
 ```java
-// ValidationRule.otherwise() REQUIRES a ruleViolations binding
-// Add it manually, or use .validating() on the RuleSet
 bindings.bind("ruleViolations", RuleViolations.class, new RuleViolations());
 ```
 
@@ -114,7 +115,7 @@ bindings.bind("ruleViolations", RuleViolations.class, new RuleViolations());
 ```java
 RuleViolations violations = bindings.getValue("ruleViolations", RuleViolations.class);
 violations.getViolations().forEach(v ->
-    System.out.println(v.getErrorCode() + ": " + v.getMessage()));
+    System.out.println(v.getErrorCode() + ": " + v.getErrorMessage()));
 ```
 
 ---
@@ -124,28 +125,30 @@ violations.getViolations().forEach(v ->
 Add a listener to the `RuleContext` to trace every lifecycle event:
 
 ```java
+Tracer tracer = Tracer.builder().build();
+tracer.addListener(new RuleListener() {
+    @Override
+    public void onPreConditionCheck(Rule rule, Condition c, boolean result) {
+        System.out.printf("[%s] preCondition = %b%n", rule.getName(), result);
+    }
+    @Override
+    public void onGiven(Rule rule, Condition c, boolean result) {
+        System.out.printf("[%s] condition = %b%n", rule.getName(), result);
+    }
+    @Override
+    public void onRuleEnd(Rule rule, RuleResult result) {
+        System.out.printf("[%s] result = %s%n", rule.getName(), result.status());
+    }
+    @Override
+    public void onRuleError(Rule rule, Exception e) {
+        System.out.printf("[%s] ERROR: %s%n", rule.getName(), e.getMessage());
+    }
+});
+
 RuleContext ctx = RuleContext.builder()
-        .tracer(Tracer.builder()
-                .listener(new RuleListener() {
-                    @Override
-                    public void onRulePreConditionCheck(Rule rule, Condition c, boolean result) {
-                        System.out.printf("[%s] preCondition = %b%n", rule.getName(), result);
-                    }
-                    @Override
-                    public void onRuleConditionCheck(Rule rule, Condition c, boolean result) {
-                        System.out.printf("[%s] condition = %b%n", rule.getName(), result);
-                    }
-                    @Override
-                    public void onRuleEnd(Rule rule, RuleResult result) {
-                        System.out.printf("[%s] result = %s%n", rule.getName(), result.status());
-                    }
-                    @Override
-                    public void onRuleError(Rule rule, Exception e) {
-                        System.out.printf("[%s] ERROR: %s%n", rule.getName(), e.getMessage());
-                    }
-                })
-                .build())
-        .build(bindings);
+        .with(bindings)
+        .traceUsing(tracer)
+        .build();
 ```
 
 ---
@@ -171,7 +174,7 @@ Parameter names come from the **LocalVariableTable** in bytecode. If names show 
 ```
 Rule result is unexpected
 │
-├─ SKIP?
+├─ SKIPPED?
 │   └─ preCondition returned false
 │       ├─ ValidationRule → type mismatch (checkType) → fix binding type
 │       └─ Custom rule    → debug @PreCondition method
@@ -186,10 +189,13 @@ Rule result is unexpected
 │
 ├─ No violation recorded?
 │   ├─ Rule SKIPped? → see SKIP branch
-│   ├─ ruleViolations binding missing? → add it or use .validating()
+│   ├─ Reading a different RuleViolations than the rule wrote to? (none bound at all → UnrulyException, not silence)
 │   └─ Rule PASSed? → value satisfied the condition
 │
 └─ UnrulyException?
-    ├─ Caused by NoSuchBindingException → binding name wrong or missing
+    ├─ Caused by NoSuchBindingException → binding name wrong or missing (validation rules)
+    ├─ Root cause NullPointerException → a parameter had no matching binding and got null
+    ├─ "Multiple matches found" (BindingException) → parameter matched several bindings by type; name it after the binding
+    ├─ "RuleViolations not defined" → bind a RuleViolations or use .validating()
     └─ Other cause → enable tracing to find exact failure point
 ```

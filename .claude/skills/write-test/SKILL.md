@@ -1,12 +1,12 @@
 ---
 name: write-test
-description: Guide for writing JUnit 5 tests in the rulii project — test structure, known JUnit 5.12.1 ambiguities, PASS/FAIL/SKIP patterns, ValidationRule test patterns, and missing-binding test patterns
+description: Guide for writing JUnit 6 tests in the rulii project — test structure, known JUnit overload ambiguities, PASS/FAIL/SKIPPED patterns, ValidationRule test patterns, and missing-binding test patterns
 user-invocable: true
 ---
 
 # Writing Tests in rulii
 
-Use this guide when writing JUnit 5 tests for rules, validation rules, RuleSets, bindings, or any other rulii component.
+Use this guide when writing JUnit 6 tests for rules, validation rules, RuleSets, bindings, or any other rulii component.
 
 Tests live in `src/test/java/org/rulii/test/`.
 
@@ -15,6 +15,10 @@ Tests live in `src/test/java/org/rulii/test/`.
 ## 1. Standard test class structure
 
 ```java
+/*
+ * This software is licensed under the Apache 2 license, quoted below.
+ * ... (copy the full header from any existing test, e.g. validation/DescribeTest.java)
+ */
 package org.rulii.test.<package>;
 
 import org.junit.jupiter.api.Assertions;
@@ -53,21 +57,24 @@ public class MyFeatureTests {
 
 ---
 
-## 2. JUnit 5.12.1 — Known Ambiguity Issues
+## 2. JUnit 6.1.3: Known Ambiguity Issues
 
 These cause **compile errors**, not runtime errors. Fix them as shown.
 
-### 2a. `assertEquals` with int literal + Object + message
+### 2a. `assertEquals` with an int literal and a generic result
 
 ```java
-// AMBIGUOUS — new overloads assertEquals(float, Float, String) / (double, Double, String)
+// AMBIGUOUS: getValue(String) returns <T> T, so int/Integer, long/Long, float/Float ... all match
+assertEquals(5, bindings.getValue("count"), "message");
+assertEquals(5, bindings.getValue("count"));          // also ambiguous without the message
+
+// FIX: say which type is meant
+assertEquals(5, bindings.getValue("count", Integer.class), "message");
+assertEquals(5, (int) bindings.getValue("count"), "message");
+
+// A variable declared as Object is not ambiguous
+Object someObject = bindings.getValue("count");
 assertEquals(5, someObject, "message");
-
-// FIX — cast to Number and extract int
-Assertions.assertEquals(5, ((Number) someObject).intValue(), "message");
-
-// Or use the explicit class prefix without static import
-Assertions.assertEquals(5, someObject);  // only ambiguous when 3rd String arg present
 ```
 
 ### 2b. `assertDoesNotThrow` with method reference returning `Void`
@@ -87,9 +94,10 @@ clash with JUnit's static imports.
 
 ```java
 // Option 1 — explicit class prefix (most readable)
-import static org.rulii.validation.rules.Validators.*;
+import org.rulii.validation.rules.Validators;
+import static org.rulii.validation.rules.Validators.binding;
 // Then call:
-Validators.assertEquals(...)   // not assertEquals() — would resolve to JUnit
+Validators.assertEquals(binding("value"), 42)   // unqualified assertEquals(...) stays JUnit's
 
 // Option 2 — wildcard Validators import, explicit JUnit imports
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -152,7 +160,7 @@ Assertions.assertTrue(bindings.getValue("ruleViolations", RuleViolations.class).
 
 ## 4. Testing missing bindings
 
-A missing binding propagates `NoSuchBindingException` → wrapped in `UnrulyException`:
+For a validation rule built with `binding("name")`, a missing binding propagates `NoSuchBindingException` → wrapped in `UnrulyException`:
 
 ```java
 Bindings bindings = Bindings.builder().standard();
@@ -164,6 +172,8 @@ Rule rule = NotNullValidationRule.builder(binding("value")).build();
 // Assert UnrulyException — NOT NoSuchBindingException
 Assertions.assertThrows(UnrulyException.class, () -> rule.run(ctx));
 ```
+
+An ordinary rule does not throw: an unmatched parameter gets `null` or its `@Param` default. Test that with a condition that does not dereference the value.
 
 ---
 
@@ -211,7 +221,7 @@ Assertions.assertEquals(EmailValidationRule.ERROR_CODE, ex.getViolations().getVi
 ## 7. Testing conditions in isolation
 
 ```java
-Condition condition = Condition.builder().build((Integer age) -> age >= 18);
+Condition condition = Condition.builder().with((Integer age) -> age >= 18).build();
 
 // Direct lambda test — no RuleContext needed
 Assertions.assertTrue(condition.isTrue(age -> 25));
@@ -244,4 +254,13 @@ import static org.rulii.model.condition.Conditions.condition;
 import static org.rulii.model.action.Actions.action;
 import static org.rulii.validation.rules.Validators.binding;
 import static org.rulii.validation.rules.Validators.value;
+
+// Conditions
+import org.rulii.model.condition.Condition;
+
+// Validation rule classes live one package per rule
+import org.rulii.validation.rules.notnull.NotNullValidationRule;
+import org.rulii.validation.rules.notempty.NotEmptyValidationRule;
+import org.rulii.validation.rules.email.EmailValidationRule;
+// or avoid them: Validators.notNull(binding("value")).build()
 ```

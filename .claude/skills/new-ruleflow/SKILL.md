@@ -25,7 +25,7 @@ RuleFlow<Integer> flow = RuleFlow.builder()
         .name("myFlow")                     // required — [a-zA-Z$_][a-zA-Z0-9$_]*
         .bind(x -> 42)                      // BindingDeclaration lambda: param name = binding name
         .apply(function((Integer x) -> x * 2), spec -> spec.as("result"))
-        .<Integer>returning(function((Integer result) -> result))
+        .returning(function((Integer result) -> result))
         .build();
 
 Integer result = flow.run();               // 84
@@ -35,8 +35,11 @@ Without `.returning(...)`, `run()` returns the `RuleContext`:
 
 ```java
 RuleFlow<RuleContext> flow = RuleFlow.builder().name("f").bind(x -> 1).build();
-RuleContext ctx = flow.run();
-ctx.getBindings().getValue("x");            // 1
+RuleContext ctx = flow.run(input -> 5);
+ctx.getBindings().getValue("input");        // 5: what the caller passed in
+// ctx.getBindings().getValue("x") throws NoSuchBindingException. Bindings the flow makes live in
+// the flow's own scope, which is removed when run() returns. Get them out with returning(...),
+// or have the flow setValue a binding the caller passed in.
 ```
 
 ---
@@ -86,7 +89,8 @@ RuleFlow.builder()                            // returns DefaultRuleFlowBuilder
 
 ```java
 flow.run();                                  // no inputs
-flow.run(orderId -> "A-1", amount -> 250);   // BindingDeclaration lambdas — NOT a Bindings object
+flow.run(orderId -> "A-1", amount -> 250);   // BindingDeclaration lambdas
+flow.run(bindings);                          // or an existing Bindings instance
 flow.run(ruleContext);                       // caller-supplied context; context(...) settings layer on top
 
 CompletableFuture<T> f = flow.runAsync(ctx); // async, optional (timeout, unit) overload
@@ -177,13 +181,20 @@ exception is bound as `"ex"`. What happens after the body has run depends on the
         b -> b.execute(action((Exception ex) -> log.warn("step failed", ex)))))
 
 // Flow-level global — fallback for any step without a matching step handler
-.onException(Exception.class, b -> b.bind(handled -> true))
+// A handler body runs in its own scope: a binding it creates is gone when the body ends.
+// Set a binding the flow declared earlier (.bind("handled", false)), or use a side effect.
+.onException(Exception.class, b -> b.execute(action((Bindings bindings) -> bindings.setValue("handled", true))))
 ```
 
 If neither handler matches, the exception propagates out of `run()`.
 
-**`context()` is forbidden inside handler/continuation bodies** — it throws at build time
-(the body runs against an already-built context).
+A handler's type is matched against the exception the step throws. That is always an `UnrulyException`
+wrapping the original, so `onException(IllegalStateException.class, ...)` never matches. Use
+`Exception.class` or `UnrulyException.class` and find the original in the cause chain (`ex.getCause()`).
+
+**`context()` is forbidden inside handler/continuation bodies.** The `onException(...)`/`thenRun(...)`
+call that declares the body throws `IllegalArgumentException`, before `build()`. The body runs against
+an already-built context.
 
 The `finalizer` always runs (early exit, exception, success). If the finalizer itself throws
 while another exception is propagating, the finalizer failure is logged and the original
@@ -234,7 +245,7 @@ Key semantics:
 // context() must be the FIRST pipeline step, and may be called only once
 RuleFlow.builder()
         .name("flow")
-        .context(ctxBuilder -> ctxBuilder.matchUsing(MatchByTypeMatchingStrategy.class))
+        .context(ctxBuilder -> ctxBuilder.matchUsing(new MatchByTypeMatchingStrategy()))
         .bind(...)
         ...
 ```
@@ -277,21 +288,22 @@ See `src/test/java/org/rulii/test/ruleflow/CustomRuleFlowTest.java` for a workin
 | Mistake | Fix |
 |---------|-----|
 | `context()` after another step, or called twice | It must be the first pipeline step, once only — throws immediately otherwise |
-| `context()` inside an `onException`/`thenRun` body | Forbidden — throws at build time |
+| `context()` inside an `onException`/`thenRun` body | Forbidden. The `onException(...)`/`thenRun(...)` call throws `IllegalArgumentException` |
 | Expecting `await("f")` to replace the binding with the value | Binding stays `CompletableFuture<T>` — read via `getNow(null)`/`join()` |
 | Commands after a top-level `exit()` | `build()` throws `UnrulyException` — unreachable commands |
-| Passing a `Bindings` object as the single arg to `flow.run(...)` | Pass individual `BindingDeclaration` lambdas: `run(x -> 1, y -> 2)`; `bind(bindings)` is only a builder step |
+| Returning a `Bindings` from one lambda: `flow.run(ctx -> bindings)` | That binds one value named `ctx`. Pass the lambdas individually (`run(x -> 1, y -> 2)`) or the object itself (`run(bindings)`) |
 | Looking for `endWhen()`/`endScope()` | Containers use `Consumer<builder>` bodies — the lambda IS the scope |
 | Calling `as()`/`with()` on the builder itself | Step config only exists inside the `spec ->` consumer |
-| `returning(...)` without the type witness | Use `.<String>returning(function((String s) -> s))` so `build()` infers `RuleFlow<String>` |
+| Thinking `returning(...)` needs a type witness | It does not. The flow's type comes from the variable `build()` is assigned to: `RuleFlow<String> f = RuleFlow.builder().name("f").returning(function((String s) -> s)).build();` |
 | Expecting a step-level handler to abort the flow | A step-level handler is catch-and-continue — execution resumes at the next step; rethrow inside its body to abort |
 | Expecting a flow-level handler to stop the flow | It recovers the step and the flow carries on (since 2.3.0) — end the handler body with `exit()` to stop |
 | Expecting the rest of a `forEach` to run after the flow-level handler caught a failure inside it | The container is abandoned and the flow resumes after it — put the handler on the step (`spec.onException(...)`) to carry on inside |
 | Async step's new bindings not visible to the flow | Default mode is INHERITED — the task's own bindings are private. Declare the output binding before the step and have the task `setValue` it, or read the future after `await` |
 | Async step changing a binding the flow already had | INHERITED shares the flow's existing bindings; use `withImmutableBindings()` or `withContext(ctx)` for isolation |
+| `.bind("items", new ArrayList<>())` expecting a fresh value per run | `bind(name, value)` takes the value once, when the flow is built: every run (and every thread) shares that object. A lambda is evaluated on each run: `.bind(items -> new ArrayList<String>())` |
 
 ## Reference tests
 
-- `src/test/java/org/rulii/test/ruleflow/RuleFlowTest.java` — 116 tests covering every construct
+- `src/test/java/org/rulii/test/ruleflow/RuleFlowTest.java` — 129 tests covering every construct
 - `src/test/java/org/rulii/test/ruleflow/RuleFlowTracerTest.java` — tracer/listener integration
 - `src/test/java/org/rulii/test/ruleflow/CustomRuleFlowTest.java` — custom container extension

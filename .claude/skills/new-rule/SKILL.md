@@ -31,11 +31,11 @@ Rule rule = Rule.builder()
 
 ```
 Rule.builder()
-  .name("RuleName")             // required for lambda rules; must match [A-Za-z][A-Za-z0-9_]*
+  .name("RuleName")             // required for lambda rules; must match [a-zA-Z$_][a-zA-Z0-9$_]*
   .name("RuleName", "desc")     // name + description shorthand
   .description("...")           // optional description
   .preCondition(condition)      // skip this rule entirely if false (no then/otherwise called)
-  .given(condition)             // main condition — required
+  .given(condition)             // main condition; left out, the rule always passes (a warning is logged)
   .then(action)                 // action(s) when condition is true (chainable)
   .then(action2)
   .otherwise(action)            // action when condition is false
@@ -65,7 +65,7 @@ condition((String firstName, String lastName) -> firstName != null && lastName !
 Conditions.TRUE()
 Conditions.FALSE()
 
-// Combine with .and() / .or() / .negate()
+// Combine with .and() / .or() / .xor() / .not()
 condition((Integer age) -> age >= 18).and(condition((String email) -> email.contains("@")))
 ```
 
@@ -84,13 +84,15 @@ action((Bindings bindings) -> bindings.bind(result -> "done"))
 Actions.EMPTY_ACTION()
 ```
 
+Conditions are read-only: a `Binding<T>` or `Bindings` parameter of a condition or pre-condition is an immutable view, and writing through it throws. Do the writing in a `then`/`otherwise` action.
+
 ---
 
 ## 4. PreCondition vs. main Condition
 
 | | PreCondition | Condition |
 |--|--|--|
-| **Fails → result** | SKIP (no then/otherwise) | otherwise action runs (if set) |
+| **Fails → result** | SKIPPED (no then/otherwise) | FAIL; otherwise action runs (if set) |
 | **Typical use** | Guard — wrong type, missing context | Business logic |
 | **Class-based** | `@PreCondition` annotation | `@Given` annotation |
 
@@ -115,8 +117,8 @@ Annotate a plain class — rulii discovers `@Given`, `@Then`, `@Otherwise`, `@Pr
 public class AgeCheckRule {
 
     @PreCondition
-    public boolean isApplicable(Object value) {
-        return value instanceof Integer;
+    public boolean isApplicable(Object age) {
+        return age instanceof Integer;
     }
 
     @Given
@@ -142,6 +144,25 @@ Rule rule = Rule.builder().build(AgeCheckRule.class);
 Rule rule = Rule.builder().build(new AgeCheckRule());
 ```
 
+A condition that needs to hand a value to the actions declares a `LocalBindings` parameter (class-based rules only; a lambda rule declaring one fails at `build()`). It is fresh for each run and nothing in it reaches the caller:
+
+```java
+@org.rulii.annotation.Rule
+public class DiscountRule {
+
+    @Given
+    public boolean isEligible(Integer total, LocalBindings localBindings) {
+        localBindings.bind("rate", Integer.class, total >= 100 ? 10 : 0);
+        return total >= 100;
+    }
+
+    @Then
+    public void apply(Binding<Integer> discount, LocalBindings localBindings) {
+        discount.setValue(localBindings.getValue("rate", Integer.class));
+    }
+}
+```
+
 ---
 
 ## 6. Running a Rule
@@ -153,7 +174,7 @@ bindings.bind(age -> 25);
 RuleContext ctx = RuleContext.builder().build(bindings);
 
 RuleResult result = rule.run(ctx);
-// result.status() → PASS, FAIL, SKIPPED or ERROR
+// result.status() → PASS, FAIL or SKIPPED (an error is thrown as UnrulyException, not returned)
 ```
 
 **Manually testing the condition (no actions fired):**
@@ -179,23 +200,26 @@ rule.run(age -> 25, name -> "Alice");
 |--------|---------|
 | `PASS` | preCondition passed, condition returned `true`, then-actions ran |
 | `FAIL` | preCondition passed, condition returned `false`, otherwise ran |
-| `SKIP` | preCondition returned `false` — rule was bypassed entirely |
+| `SKIPPED` | preCondition returned `false`, so the rule was bypassed entirely |
+| `ERROR` | A condition or action threw. `run()` never returns this status: it throws `UnrulyException`. A `RuleListener` sees it in `onRuleEnd` |
 
 ---
 
 ## 8. Adding tracing
 
 ```java
+Tracer tracer = Tracer.builder().build();
+tracer.addListener(new RuliiListener() {
+    @Override
+    public void onGiven(Rule rule, Condition condition, boolean result) {
+        System.out.println(rule.getName() + " condition = " + result);
+    }
+});
+
 RuleContext ctx = RuleContext.builder()
-        .tracer(Tracer.builder()
-                .listener(new RuliiListener() {
-                    @Override
-                    public void onRuleConditionCheck(Rule rule, Condition condition, boolean result) {
-                        System.out.println(rule.getName() + " condition = " + result);
-                    }
-                })
-                .build())
-        .build(bindings);
+        .with(bindings)
+        .traceUsing(tracer)
+        .build();
 ```
 
 ---
@@ -204,7 +228,7 @@ RuleContext ctx = RuleContext.builder()
 
 | Mistake | Fix |
 |---------|-----|
-| No `.name()` on a lambda rule | Required — the framework throws `IllegalArgumentException` |
-| Calling `.run(bindings)` instead of `.run(ctx)` | Wrap bindings: `RuleContext.builder().build(bindings)`, then `rule.run(ctx)` |
+| No `.name()` on a lambda rule | Does not compile: `Rule.builder()` has no `given(...)`, the chain starts with `.name(...)`. A null or invalid name throws `IllegalArgumentException` |
+| Building a `RuleContext` by hand just to run a rule | Not needed. `rule.run(bindings)` and `rule.run(age -> 25)` build the context themselves. Build one only to configure it (tracer, clock, locale) |
 | Expecting `otherwise` to fire on SKIP | It doesn't — only fires when condition is `false`, not when preCondition is `false` |
 | Passing a `Bindings` container as a single lambda to `isTrue()` | Pass individual `BindingDeclaration` lambdas: `isTrue(age -> 25, name -> "x")` |
