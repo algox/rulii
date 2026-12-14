@@ -17,15 +17,24 @@
  */
 package org.rulii.ruleset;
 
+import org.rulii.bind.ReservedBindings;
+import org.rulii.bind.match.MatchByNameAndTypeMatchingStrategy;
 import org.rulii.bind.match.MatchByTypeMatchingStrategy;
 import org.rulii.context.RuleContext;
 import org.rulii.model.condition.Condition;
 import org.rulii.rule.Rule;
 
+import java.util.function.BiPredicate;
+import java.util.function.Predicate;
+
 /**
  * Represents a utility class that provides various conditions commonly used in RuleSet implementations.
  * This class contains static methods to create different types of conditions, such as stopping conditions based on pass count, fail count, or skip count,
  * as well as conditions where all rules must pass, one rule must pass, none can pass, or only one can pass.
+ *
+ * <p>Each condition reads the RuleSet it belongs to: the reserved {@code ruleSetStatus} and {@code ruleSet}
+ * bindings are resolved by name, so in a RuleSet run inside another RuleSet's run the innermost run's
+ * wins (since 2.4; they were resolved by type before, which failed with "Multiple matches found" there).</p>
  *
  * @author Max Arulananthan
  * @since 1.0
@@ -43,13 +52,7 @@ public final class RuleSetConditions {
      * @return the Condition instance that stops the execution when the passed count reaches or exceeds the given threshold
      */
     public static Condition stopOnPassCount(int count) {
-        return Condition.builder().with((RuleSetExecutionStatus ruleSetResult) ->
-                ruleSetResult.getPassed().size() >= count
-        )
-                .param(0)
-                    .matchUsing(MatchByTypeMatchingStrategy.class)
-                .build()
-                .build();
+        return statusCondition(ruleSetStatus -> ruleSetStatus.getPassed().size() >= count);
     }
 
     /**
@@ -68,13 +71,7 @@ public final class RuleSetConditions {
      * @return the Condition instance representing the behavior to stop when the failed count exceeds the given threshold
      */
     public static Condition stopOnFailCount(int count) {
-        return Condition.builder().with((RuleSetExecutionStatus ruleSetResult) ->
-                        ruleSetResult.getFailed().size() >= count
-                )
-                .param(0)
-                    .matchUsing(MatchByTypeMatchingStrategy.class)
-                .build()
-                .build();
+        return statusCondition(ruleSetStatus -> ruleSetStatus.getFailed().size() >= count);
     }
 
     /**
@@ -93,13 +90,7 @@ public final class RuleSetConditions {
      * @return the Condition instance that stops the execution when the skipped count reaches or exceeds the given threshold
      */
     public static Condition stopOnSkipCount(int count) {
-        return Condition.builder().with((RuleSetExecutionStatus ruleSetResult) ->
-                        ruleSetResult.getSkipped().size() >= count
-                )
-                .param(0)
-                    .matchUsing(MatchByTypeMatchingStrategy.class)
-                .build()
-                .build();
+        return statusCondition(ruleSetStatus -> ruleSetStatus.getSkipped().size() >= count);
     }
 
     /**
@@ -124,25 +115,18 @@ public final class RuleSetConditions {
      * @return the Condition instance that checks if all rules pass
      */
     public static Condition allMustPass() {
-        return Condition.builder().with((RuleContext ruleContext, RuleSet<?> ruleSet) -> {
-                    boolean result = true;
+        return rulesCondition((ruleContext, ruleSet) -> {
+            boolean result = true;
 
-                    for (Rule rule : ruleSet) {
-                        if (!rule.isTrue(ruleContext)) {
-                            result = false;
-                            break;
-                        }
-                    }
+            for (Rule rule : ruleSet) {
+                if (!rule.isTrue(ruleContext)) {
+                    result = false;
+                    break;
+                }
+            }
 
-                    return result;
-                })
-                .param(0)
-                    .matchUsing(MatchByTypeMatchingStrategy.class)
-                .build()
-                .param(1)
-                    .matchUsing(MatchByTypeMatchingStrategy.class)
-                .build()
-                .build();
+            return result;
+        });
     }
 
     /**
@@ -151,25 +135,18 @@ public final class RuleSetConditions {
      * @return the Condition instance representing the logic to determine if at least one rule passes
      */
     public static Condition oneMustPass() {
-        return Condition.builder().with((RuleContext ruleContext, RuleSet<?> ruleSet) -> {
-                    boolean result = false;
+        return rulesCondition((ruleContext, ruleSet) -> {
+            boolean result = false;
 
-                    for (Rule rule : ruleSet) {
-                        if (rule.isTrue(ruleContext)) {
-                            result = true;
-                            break;
-                        }
-                    }
+            for (Rule rule : ruleSet) {
+                if (rule.isTrue(ruleContext)) {
+                    result = true;
+                    break;
+                }
+            }
 
-                    return result;
-                })
-                .param(0)
-                    .matchUsing(MatchByTypeMatchingStrategy.class)
-                .build()
-                .param(1)
-                    .matchUsing(MatchByTypeMatchingStrategy.class)
-                .build()
-                .build();
+            return result;
+        });
     }
 
     /**
@@ -178,25 +155,18 @@ public final class RuleSetConditions {
      * @return the Condition instance that checks if none of the rules can pass
      */
     public static Condition noneCanPass() {
-        return Condition.builder().with((RuleContext ruleContext, RuleSet<?> ruleSet) -> {
-                    int count = 0;
+        return rulesCondition((ruleContext, ruleSet) -> {
+            int count = 0;
 
-                    for (Rule rule : ruleSet) {
-                        if (rule.isTrue(ruleContext)) {
-                            count++;
-                            break;
-                        }
-                    }
+            for (Rule rule : ruleSet) {
+                if (rule.isTrue(ruleContext)) {
+                    count++;
+                    break;
+                }
+            }
 
-                    return count == 0;
-                })
-                .param(0)
-                    .matchUsing(MatchByTypeMatchingStrategy.class)
-                .build()
-                .param(1)
-                    .matchUsing(MatchByTypeMatchingStrategy.class)
-                .build()
-                .build();
+            return count == 0;
+        });
     }
 
     /**
@@ -205,22 +175,52 @@ public final class RuleSetConditions {
      * @return the Condition instance that evaluates to true if only one rule passes in the RuleSet
      */
     public static Condition onlyOneCanPass() {
-        return Condition.builder().with((RuleContext ruleContext, RuleSet<?> ruleSet) -> {
-                    int count = 0;
+        return rulesCondition((ruleContext, ruleSet) -> {
+            int count = 0;
 
-                    for (Rule rule : ruleSet) {
-                        if (rule.isTrue(ruleContext)) {
-                            count++;
-                        }
-                    }
+            for (Rule rule : ruleSet) {
+                if (rule.isTrue(ruleContext)) {
+                    count++;
+                }
+            }
 
-                    return count == 1;
-                })
+            return count == 1;
+        });
+    }
+
+    /**
+     * A Condition on the status of the RuleSet it belongs to. The status is the reserved
+     * {@code ruleSetStatus} binding, resolved by name and type: in a RuleSet run inside another RuleSet's
+     * run, the innermost run's.
+     *
+     * @param test the test on the status.
+     * @return the Condition.
+     */
+    private static Condition statusCondition(Predicate<RuleSetExecutionStatus> test) {
+        return Condition.builder().with((RuleSetExecutionStatus ruleSetStatus) -> test.test(ruleSetStatus))
+                .param(0)
+                    .name(ReservedBindings.RULE_SET_STATUS.getName())
+                    .matchUsing(MatchByNameAndTypeMatchingStrategy.class)
+                .build()
+                .build();
+    }
+
+    /**
+     * A Condition on the rules of the RuleSet it belongs to. The RuleSet is the reserved {@code ruleSet}
+     * binding, resolved by name and type, so the innermost run's in a nested run; the RuleContext is
+     * matched by type, as a nested run shares its caller's context.
+     *
+     * @param test the test on the context and the RuleSet.
+     * @return the Condition.
+     */
+    private static Condition rulesCondition(BiPredicate<RuleContext, RuleSet<?>> test) {
+        return Condition.builder().with((RuleContext ruleContext, RuleSet<?> ruleSet) -> test.test(ruleContext, ruleSet))
                 .param(0)
                     .matchUsing(MatchByTypeMatchingStrategy.class)
                 .build()
                 .param(1)
-                    .matchUsing(MatchByTypeMatchingStrategy.class)
+                    .name(ReservedBindings.RULE_SET.getName())
+                    .matchUsing(MatchByNameAndTypeMatchingStrategy.class)
                 .build()
                 .build();
     }

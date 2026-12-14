@@ -1,5 +1,10 @@
 # Changelog
 
+## [2.4.0] (unreleased)
+
+#### Rule sets
+- The conditions of `RuleSetConditions` work in a rule set run inside another rule set's run. `stopOnPassCount`, `stopWhenOnePasses`, `stopOnFailCount`, `stopWhenOneFails`, `stopOnSkipCount`, `stopWhenOneFailsOrSkipped`, `allMustPass`, `oneMustPass`, `noneCanPass` and `onlyOneCanPass` found the reserved `ruleSetStatus` and `ruleSet` bindings by type, which looks through every scope: a rule set run from a rule of another rule set (on the same context) saw both runs and failed with `BindingException: Multiple matches found`, and so did a run whose caller had bound a value of type `RuleSetExecutionStatus` or `RuleSet` itself. They now find them by name and type, which gives the innermost run's, so each condition reads the rule set it belongs to. A rule set that is not nested behaves as before.
+
 ## [2.3.0]
 
 #### Scripting
