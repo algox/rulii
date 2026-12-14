@@ -40,6 +40,8 @@ public enum ReservedBindings {
     RULE_SET("ruleSet"),
     RULE_SET_STATUS("ruleSetStatus"),
     RULE_FLOW("ruleFlow"),
+    /** The state of one run of a decision table, bound in the table's scope (since 2.4). */
+    DECISION_TABLE_RUN("decisionTableRun"),
     EXCEPTION("ex");
 
     private static final Set<String> names = new HashSet<>();

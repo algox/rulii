@@ -1,0 +1,4 @@
+tier,total,discount,reason,description
+GOLD,>= 1000,0.20,"Gold, large order",big gold orders
+GOLD,[100..1000),0.10,Gold,
+"GOLD, SILVER",< 100,0,"Small ""starter"" order",

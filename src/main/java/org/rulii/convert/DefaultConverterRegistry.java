@@ -41,7 +41,8 @@ public class DefaultConverterRegistry implements ConverterRegistry {
             new TextToLocalDateTimeConverter(), new TextToDateConverter(), new TextToUrlConverter(),
             new TextToBigDecimalConverter(), new TextToBooleanConverter(), new TextToCurrencyConverter(),
             new TextToUUIDConverter(), new TextToByteConverter(), new TextToShortConverter(),
-            new TextToCharsetConverter(), new TextToBigIntegerConverter(), new TextToStringConverter());
+            new TextToCharsetConverter(), new TextToBigIntegerConverter(), new TextToStringConverter(),
+            new TextToLocalTimeConverter(), new TextToDurationConverter());
 
     private final List<Converter<?, ?>> converters = Collections.synchronizedList(new ArrayList<>());
 

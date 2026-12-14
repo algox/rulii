@@ -1,0 +1,176 @@
+/*
+ * This software is licensed under the Apache 2 license, quoted below.
+ *
+ * Copyright (c) 1999-2026, Algorithmx Inc.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.rulii.test.decisiontable;
+
+import org.junit.jupiter.api.Test;
+import org.rulii.decisiontable.Decision;
+import org.rulii.decisiontable.DecisionRow;
+import org.rulii.decisiontable.DecisionTable;
+import org.rulii.decisiontable.DecisionTableBuilder;
+import org.rulii.decisiontable.DecisionTableException;
+import org.rulii.model.SourceDefinition;
+
+import java.io.StringReader;
+import java.math.BigDecimal;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * Rows given as a pipe grid or CSV, inline and from files: headers in any order, ids and descriptions,
+ * Markdown separators, escaped pipes, quoted CSV fields, Excel's semicolons and byte order mark, and the source
+ * and line each row records.
+ *
+ * @author Max Arulananthan
+ * @since 2.4
+ */
+class DecisionTableRowsTest {
+
+    DecisionTableRowsTest() {
+        super();
+    }
+
+    private static DecisionTableBuilder shipping() {
+        return DecisionTable.builder().with("Shipping")
+                .input("tier", String.class)
+                .input("total", BigDecimal.class)
+                .output("discount", BigDecimal.class)
+                .output("reason", String.class);
+    }
+
+    private static Decision run(DecisionTable table, String tier, String total) {
+        return table.run(tier1 -> tier, total1 -> new BigDecimal(total));
+    }
+
+    @Test
+    void aMarkdownFileFromTheClasspath() {
+        DecisionTable table = shipping().rowsFrom("classpath:decisiontable/shipping.md").build();
+
+        assertEquals(3, table.getRows().size());
+        DecisionRow first = table.getRows().get(0);
+        assertEquals("goldLarge", first.getId());
+        assertEquals("Shipping_goldLarge", first.getRuleName());
+        assertEquals("classpath:decisiontable/shipping.md", first.getSourceName());
+        assertEquals(7, first.getLine(), "the header is on line 5 and the separator on 6");
+        SourceDefinition source = table.getRule(0).getDefinition().getSource();
+        assertEquals("classpath:decisiontable/shipping.md", source.getFileName());
+        assertEquals(7, source.getLineNumber());
+
+        Decision decision = table.run(tier -> "GOLD", total -> new BigDecimal("250"));
+        assertEquals(new BigDecimal("0.10"), decision.get("discount"));
+        assertEquals("Shipping_gold", decision.getMatch().getRuleName());
+    }
+
+    @Test
+    void aCsvFileWithQuotesAndADescriptionColumn() {
+        DecisionTable table = shipping().rowsFrom("classpath:decisiontable/shipping.csv").build();
+
+        assertEquals(3, table.getRows().size());
+        assertEquals("big gold orders", table.getRows().get(0).getDescription());
+        assertEquals("big gold orders", table.getRule(0).getDescription());
+        assertNull(table.getRows().get(1).getDescription(), "an empty description is none");
+        assertEquals("Gold, large order", table.run(tier -> "GOLD", total -> new BigDecimal("2000")).get("reason"));
+        Decision small = table.run(tier -> "SILVER", total -> new BigDecimal("50"));
+        assertEquals("Small \"starter\" order", small.get("reason"));
+        assertEquals(4, table.getRows().get(2).getLine(), "CSV rows keep their lines too");
+    }
+
+    @Test
+    void anExcelCsvWithSemicolonsAndAByteOrderMark() {
+        DecisionTable table = shipping().rowsFrom("classpath:decisiontable/shipping-semicolon.csv").build();
+        assertEquals(2, table.getRows().size());
+        assertEquals("Silver", table.run(tier -> "SILVER", total -> BigDecimal.ONE).get("reason"));
+        assertEquals(new BigDecimal("0.20"), table.run(tier -> "GOLD", total -> new BigDecimal("1000")).get("discount"));
+    }
+
+    @Test
+    void aFileFromAPathAndAReader() throws Exception {
+        Path file = Files.createTempFile("rulii-table", ".md");
+        try {
+            Files.writeString(file, "| total | tier | reason | discount |\n| - | GOLD | g | 0.1 |\n");
+            DecisionTable fromPath = shipping().rowsFrom(file).build();
+            assertEquals("g", fromPath.run(tier -> "GOLD", total -> BigDecimal.ONE).get("reason"), "header columns in any order");
+            DecisionTable fromString = shipping().rowsFrom(file.toString()).build();
+            assertEquals(1, fromString.getRows().size());
+        } finally {
+            Files.deleteIfExists(file);
+        }
+
+        DecisionTable fromReader = shipping().rows(new StringReader("tier,total,discount,reason\nGOLD,-,0.1,r\n"), "rows.csv").build();
+        assertEquals("r", fromReader.run(tier -> "GOLD", total -> BigDecimal.ONE).get("reason"));
+    }
+
+    @Test
+    void escapedPipesAndTrailingPipes() {
+        DecisionTable table = shipping().rows("""
+                | tier | total | discount | reason
+                | GOLD | -     | 0.1      | gold \\| vip
+                | SILVER | -   | 0.05     |   |
+                """).build();
+        assertEquals("gold | vip", table.run(tier -> "GOLD", total -> BigDecimal.ONE).get("reason"),
+                "the header has no closing pipe; the first row's last cell holds an escaped one");
+        assertNull(table.run(tier -> "SILVER", total -> BigDecimal.ONE).get("reason"), "an empty last cell, then the closing pipe");
+    }
+
+    @Test
+    void rowsInJavaAndAsTextKeepTheirOrder() {
+        DecisionTable table = shipping()
+                .row("GOLD", "-", "0.3", "java first")
+                .rows("| tier | total | discount | reason |\n| GOLD | - | 0.2 | grid second |")
+                .build();
+        assertEquals(List.of("Shipping_row1", "Shipping_row2"), table.getRows().stream().map(DecisionRow::getRuleName).toList());
+        assertEquals("java first", table.run(tier -> "GOLD", total -> BigDecimal.ONE).get("reason"));
+    }
+
+    @Test
+    void aTableCutInTwoIsAnError() {
+        DecisionTableException e = assertThrows(DecisionTableException.class, () -> shipping().rows("""
+                | tier | total | discount | reason |
+                | GOLD | -     | 0.1      | a      |
+
+                | SILVER | -   | 0.05     | b      |
+                """, "cut.md", 1).build());
+        assertEquals("Decision table [Shipping] [cut.md:4] the table is interrupted before this line;"
+                + " a table is one run of lines starting with |", e.getMessage());
+    }
+
+    @Test
+    void textWithoutATableIsAnError() {
+        DecisionTableException e = assertThrows(DecisionTableException.class, () -> shipping().rows("no table here").build());
+        assertTrue(e.getMessage().endsWith("no table found: no line starts with |"), e.getMessage());
+    }
+
+    @Test
+    void aMissingFileIsAnError() {
+        DecisionTableException e = assertThrows(DecisionTableException.class,
+                () -> shipping().rowsFrom("classpath:decisiontable/nope.md"));
+        assertEquals("Decision table [Shipping]: no rows file at [classpath:decisiontable/nope.md].", e.getMessage());
+    }
+
+    @Test
+    void anUnclosedCsvQuoteIsAnError() {
+        DecisionTableException e = assertThrows(DecisionTableException.class,
+                () -> shipping().rows(new StringReader("tier,total,discount,reason\nGOLD,-,0.1,\"open\n"), "bad.csv").build());
+        assertTrue(e.getMessage().contains("[bad.csv:2] a quoted field is not closed"), e.getMessage());
+    }
+}
