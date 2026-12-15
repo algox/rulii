@@ -29,7 +29,11 @@ import java.io.StringReader;
 import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -173,4 +177,72 @@ class DecisionTableRowsTest {
                 () -> shipping().rows(new StringReader("tier,total,discount,reason\nGOLD,-,0.1,\"open\n"), "bad.csv").build());
         assertTrue(e.getMessage().contains("[bad.csv:2] a quoted field is not closed"), e.getMessage());
     }
+
+    /** Stands in for a property lookup: ${name} or ${name:default}, from a fixed map. */
+    private static String placeholders(String text) {
+        Map<String, String> properties = Map.of("gold.discount", "0.25", "gold.tier", "GOLD");
+        Matcher m = Pattern.compile("\\$\\{([^}:]+)(?::([^}]*))?}").matcher(text);
+        StringBuilder out = new StringBuilder();
+        while (m.find()) {
+            String value = properties.get(m.group(1));
+            if (value == null) value = m.group(2);
+            if (value == null) throw new IllegalArgumentException("Could not resolve placeholder '" + m.group(1) + "'");
+            m.appendReplacement(out, Matcher.quoteReplacement(value));
+        }
+        return m.appendTail(out).toString();
+    }
+
+    @Test
+    void theCellResolverRewritesLiteralCellsAndDefaults() {
+        DecisionTable table = DecisionTable.builder().with("Shipping")
+                .input("tier", String.class)
+                .input("total", BigDecimal.class)
+                .output("discount", BigDecimal.class, "${none.discount:0.01}")
+                .output("reason", String.class)
+                .cellResolver(DecisionTableRowsTest::placeholders)
+                .rows("""
+                        | tier          | total    | discount            | reason |
+                        | ${gold.tier}  | >= ${big:100} | ${gold.discount}    | gold   |
+                        """)
+                .build();
+
+        Decision gold = table.run(tier -> "GOLD", total -> new BigDecimal("150"));
+        assertEquals(new BigDecimal("0.25"), gold.get("discount"));
+        assertEquals(List.of("GOLD", ">= 100"), table.getRows().get(0).getInputCells(), "the row keeps the resolved text");
+        assertEquals("tier: GOLD, total: >= 100 -> discount: 0.25, reason: gold", table.getRule(0).getDescription());
+
+        Decision none = table.run(tier -> "SILVER", total -> new BigDecimal("150"));
+        assertEquals(new BigDecimal("0.01"), none.get("discount"), "the default went through the resolver");
+    }
+
+    @Test
+    void theCellResolverLeavesScriptCellsAlone() {
+        List<String> seen = new ArrayList<>();
+        DecisionTable table = shipping()
+                .language("jakarta-el")
+                .cellResolver(text -> { seen.add(text.strip()); return text; })
+                .row("GOLD", "-", "= ${0.5}", "gold")
+                .build();
+
+        assertEquals(List.of("GOLD", "-", "gold"), seen, "the script cell [= ${0.5}] is not passed to the resolver");
+        assertEquals(new BigDecimal("0.5"), new BigDecimal(table.run(tier -> "GOLD", total -> BigDecimal.ONE).get("discount").toString()));
+    }
+
+    @Test
+    void aCellTheResolverCannotResolveNamesTheCell() {
+        DecisionTableException e = assertThrows(DecisionTableException.class, () -> shipping()
+                .cellResolver(DecisionTableRowsTest::placeholders)
+                .rows("| tier | total | discount | reason |\n| GOLD | - | ${missing} | x |\n", "rates.md", 1)
+                .build());
+        assertEquals("Decision table [Shipping] row 1 [rates.md:2] column [discount] cell [${missing}]: "
+                + "Could not resolve placeholder 'missing'", e.getMessage());
+    }
+
+    @Test
+    void withoutACellResolverPlaceholdersAreReadAsWritten() {
+        DecisionTableException e = assertThrows(DecisionTableException.class, () -> shipping()
+                .row("GOLD", "-", "${gold.discount}", "x").build());
+        assertTrue(e.getMessage().contains("column [discount] cell [${gold.discount}]"), e.getMessage());
+    }
+
 }

@@ -20,6 +20,7 @@ package org.rulii.test.decisiontable;
 import org.junit.jupiter.api.Test;
 import org.rulii.bind.Bindings;
 import org.rulii.context.RuleContext;
+import org.rulii.decisiontable.Decision;
 import org.rulii.decisiontable.DecisionTable;
 
 import java.math.BigDecimal;
@@ -186,4 +187,24 @@ class DecisionTableCellTest {
         Object nothing = decision.get("nothing");
         org.junit.jupiter.api.Assertions.assertNull(nothing, "an empty output cell is null");
     }
+
+    @Test
+    void javaOutputScriptsReturnAValue() {
+        // Janino compiles a script with no return type as an action; an output cell must give a value
+        DecisionTable table = DecisionTable.builder().with("JavaOutputs")
+                .language("java")
+                .input("total", BigDecimal.class)
+                .output("discount", BigDecimal.class, "= ctx.total.compareTo(java.math.BigDecimal.ZERO) > 0 ? 0.01 : 0.0")
+                .output("label", String.class)
+                .row(">= 100", "= 0.5", "= \"big \" + ctx.total")
+                .build();
+
+        Decision big = table.run(total -> new BigDecimal("150"));
+        assertEquals(0, new BigDecimal("0.5").compareTo((BigDecimal) big.get("discount")), "a double converted to the column type");
+        assertEquals("big 150", big.get("label"));
+
+        Decision small = table.run(total -> new BigDecimal("50"));
+        assertEquals(0, new BigDecimal("0.01").compareTo((BigDecimal) small.get("discount")), "the default script ran in Java too");
+    }
+
 }

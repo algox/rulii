@@ -50,6 +50,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.UnaryOperator;
 
 import static org.rulii.model.action.Actions.action;
 import static org.rulii.model.condition.Conditions.condition;
@@ -90,6 +91,7 @@ public class DecisionTableBuilder {
     private Action initializer;
     private boolean finalizer;
     private Function<?> errorHandler;
+    private UnaryOperator<String> cellResolver;
 
     DecisionTableBuilder(String name) {
         super();
@@ -206,6 +208,19 @@ public class DecisionTableBuilder {
     }
 
     /** An input column reading the binding of its own name. */
+    /**
+     * Rewrites the text of every literal cell before it is read: the cells of rows given as text or as Strings,
+     * and output defaults given as Strings. Script cells ({@code = ...}) are left alone, because scripts have a
+     * resolver of their own ({@link org.rulii.script.ScriptProcessorManager#setScriptTextResolver}). rulii-spring
+     * uses this to resolve {@code ${key:default}} placeholders in literal cells. A failure names the cell.
+     *
+     * @param cellResolver the rewrite; null (the default) reads the cells as written.
+     */
+    public DecisionTableBuilder cellResolver(UnaryOperator<String> cellResolver) {
+        this.cellResolver = cellResolver;
+        return this;
+    }
+
     public <T> DecisionTableBuilder input(String name, Class<T> type) {
         return input(InputColumn.of(name, type));
     }
@@ -351,7 +366,7 @@ public class DecisionTableBuilder {
         for (OutputColumn<?> column : outputs) {
             hasDefaults |= column.hasDefault();
             try {
-                defaults.add(parser.output(column.getDefaultValue(), column));
+                defaults.add(parser.output(resolve(column.getDefaultValue()), column));
             } catch (RuntimeException e) {
                 throw new DecisionTableException("Decision table [" + name + "] output [" + column.getName() + "] default: "
                         + e.getMessage(), e);
@@ -477,6 +492,7 @@ public class DecisionTableBuilder {
         for (int i = 0; i < inputs.size(); i++) {
             Object cell = cells.get(i);
             try {
+                cell = resolve(cell);
                 tests.add(parser.input(cell, inputs.get(i)));
             } catch (UnrulyException | IllegalArgumentException e) {
                 throw new DecisionTableException(at + " column [" + inputs.get(i).getName() + "] cell [" + text(cell) + "]: "
@@ -490,6 +506,7 @@ public class DecisionTableBuilder {
         for (int j = 0; j < outputs.size(); j++) {
             Object cell = cells.get(inputs.size() + j);
             try {
+                cell = resolve(cell);
                 values.add(parser.output(cell, outputs.get(j)));
             } catch (UnrulyException | IllegalArgumentException e) {
                 throw new DecisionTableException(at + " column [" + outputs.get(j).getName() + "] cell [" + text(cell) + "]: "
@@ -537,6 +554,14 @@ public class DecisionTableBuilder {
             ruleContext.getTracer().fireOnRuleSetError(ruleSet, ruleSetStatus, ex);
             throw new UnrulyException("Error trying to run RuleSet [" + ruleSet.getName() + "]", ex);
         });
+    }
+
+    /** A literal cell's text through the cell resolver; anything else as it is. */
+    private Object resolve(Object cell) {
+        if (cellResolver == null || !(cell instanceof String text) || text.strip().startsWith("=")) return cell;
+        String resolved = cellResolver.apply(text);
+        if (resolved == null) throw new IllegalArgumentException("the cell resolver returned null");
+        return resolved;
     }
 
     private static String text(Object cell) {

@@ -130,7 +130,7 @@ final class CellParser {
 
         String s = text.strip();
         if (s.isEmpty()) return new OutputValue.Literal(null);
-        if (s.startsWith("=")) return new OutputValue.ScriptValue(script(s.substring(1), column.getLanguage(), null));
+        if (s.startsWith("=")) return new OutputValue.ScriptValue(script(s.substring(1), column.getLanguage(), Object.class)); // a value, converted to the column type afterwards
         Object value = Values.fromText(unquote(s), column.getType(), registry);
         checkAllowed(value, column.getAllowedValues(), column.getType());
         return new OutputValue.Literal(value);
