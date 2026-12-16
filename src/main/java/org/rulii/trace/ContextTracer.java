@@ -1,0 +1,425 @@
+/*
+ * This software is licensed under the Apache 2 license, quoted below.
+ *
+ * Copyright (c) 1999-2026, Algorithmx Inc.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.rulii.trace;
+
+import org.rulii.bind.NamedScope;
+import org.rulii.lib.apache.commons.logging.Log;
+import org.rulii.lib.apache.commons.logging.LogFactory;
+import org.rulii.lib.spring.util.Assert;
+import org.rulii.model.action.Action;
+import org.rulii.model.condition.Condition;
+import org.rulii.model.function.Function;
+import org.rulii.rule.Rule;
+import org.rulii.rule.RuleListener;
+import org.rulii.rule.RuleResult;
+import org.rulii.ruleflow.RuleFlow;
+import org.rulii.ruleflow.RuleFlowListener;
+import org.rulii.ruleflow.command.RuleFlowCommand;
+import org.rulii.ruleset.RuleSet;
+import org.rulii.ruleset.RuleSetExecutionStatus;
+import org.rulii.ruleset.RuleSetListener;
+
+import java.util.function.Consumer;
+
+/**
+ * The tracer every {@link org.rulii.context.RuleContext} holds: it passes each event to the tracer the context was
+ * given (its <em>delegate</em>, a {@link DefaultTracer} unless another was supplied), then to the global listeners.
+ *
+ * <p>A context wraps the tracer it is given in one of these (see {@link #wrap(Tracer)}), so
+ * {@code ruleContext.getTracer()} returns this wrapper, not the object that was passed in. Adding and removing
+ * listeners through it reaches the delegate; {@link #getDelegate()} returns the delegate itself.
+ *
+ * <h2>Global listeners</h2>
+ *
+ * <p>A global listener receives the events of every run in the JVM, whichever context, tracer or thread the run
+ * uses. It is a hook for tools that observe all runs, such as a test kit measuring rule coverage or a metrics
+ * module; application tracing belongs on a context's own tracer. Things to know:
+ * <ul>
+ *   <li>The delegate is told first, then the global listeners in the order they were registered.</li>
+ *   <li>A global listener that throws is logged and skipped: it never changes the outcome of a run, nor stops the
+ *       other listeners.</li>
+ *   <li>Events reach global listeners from many threads at once, so a global listener must be thread-safe.</li>
+ *   <li>A listener is registered once; registering it again does nothing. A listener registered both globally
+ *       and on a context's tracer receives each event twice.</li>
+ *   <li>Adding or removing a global listener while rules run is safe; a firing already under way finishes with
+ *       the listeners it started with.</li>
+ *   <li>With no global listeners registered, a firing costs a field read beyond the delegate's own work.</li>
+ * </ul>
+ *
+ * @author Max Arulananthan
+ * @since 2.4
+ */
+public final class ContextTracer implements Tracer {
+
+    private static final Log logger = LogFactory.getLog(ContextTracer.class);
+
+    private final Tracer delegate;
+
+    private ContextTracer(Tracer delegate) {
+        super();
+        this.delegate = delegate;
+    }
+
+    /**
+     * Returns the given tracer wrapped in a {@code ContextTracer}, or the tracer itself when it already is one.
+     *
+     * @param tracer the tracer to wrap; must not be null.
+     * @return a {@code ContextTracer} delegating to the given tracer; never null.
+     */
+    public static ContextTracer wrap(Tracer tracer) {
+        Assert.notNull(tracer, "tracer cannot be null.");
+        return tracer instanceof ContextTracer contextTracer ? contextTracer : new ContextTracer(tracer);
+    }
+
+    /**
+     * Registers a listener for the rule, rule set and rule flow events of every run in the JVM.
+     *
+     * <p>As with {@link Tracer#addListener(RuliiListener)}, Java picks the overload by the argument's static type:
+     * pass the listener as a {@code RuliiListener} to register it for all three kinds of event.
+     *
+     * @param listener the listener; must not be null and must be thread-safe.
+     */
+    public static void addGlobalListener(RuliiListener listener) {
+        Assert.notNull(listener, "listener cannot be null.");
+        GlobalListeners.add((RuleListener) listener);
+        GlobalListeners.add((RuleSetListener) listener);
+        GlobalListeners.add((RuleFlowListener) listener);
+    }
+
+    /**
+     * Removes a listener registered with {@link #addGlobalListener(RuliiListener)} from all three kinds of event.
+     *
+     * @param listener the listener; must not be null.
+     * @return true if it was registered for any of them.
+     */
+    public static boolean removeGlobalListener(RuliiListener listener) {
+        Assert.notNull(listener, "listener cannot be null.");
+        boolean rules = GlobalListeners.remove((RuleListener) listener);
+        boolean ruleSets = GlobalListeners.remove((RuleSetListener) listener);
+        boolean ruleFlows = GlobalListeners.remove((RuleFlowListener) listener);
+        return rules || ruleSets || ruleFlows;
+    }
+
+    /**
+     * Registers a listener for the rule events of every run in the JVM.
+     *
+     * @param listener the listener; must not be null and must be thread-safe.
+     */
+    public static void addGlobalListener(RuleListener listener) {
+        Assert.notNull(listener, "listener cannot be null.");
+        GlobalListeners.add(listener);
+    }
+
+    /**
+     * Removes a global rule listener.
+     *
+     * @param listener the listener; must not be null.
+     * @return true if it was registered.
+     */
+    public static boolean removeGlobalListener(RuleListener listener) {
+        Assert.notNull(listener, "listener cannot be null.");
+        return GlobalListeners.remove(listener);
+    }
+
+    /**
+     * Registers a listener for the rule set events of every run in the JVM.
+     *
+     * @param listener the listener; must not be null and must be thread-safe.
+     */
+    public static void addGlobalListener(RuleSetListener listener) {
+        Assert.notNull(listener, "listener cannot be null.");
+        GlobalListeners.add(listener);
+    }
+
+    /**
+     * Removes a global rule set listener.
+     *
+     * @param listener the listener; must not be null.
+     * @return true if it was registered.
+     */
+    public static boolean removeGlobalListener(RuleSetListener listener) {
+        Assert.notNull(listener, "listener cannot be null.");
+        return GlobalListeners.remove(listener);
+    }
+
+    /**
+     * Registers a listener for the rule flow events of every run in the JVM.
+     *
+     * @param listener the listener; must not be null and must be thread-safe.
+     */
+    public static void addGlobalListener(RuleFlowListener listener) {
+        Assert.notNull(listener, "listener cannot be null.");
+        GlobalListeners.add(listener);
+    }
+
+    /**
+     * Removes a global rule flow listener.
+     *
+     * @param listener the listener; must not be null.
+     * @return true if it was registered.
+     */
+    public static boolean removeGlobalListener(RuleFlowListener listener) {
+        Assert.notNull(listener, "listener cannot be null.");
+        return GlobalListeners.remove(listener);
+    }
+
+    /**
+     * Returns the tracer this one passes events to: the tracer the context was given.
+     *
+     * @return the delegate; never null.
+     */
+    public Tracer getDelegate() {
+        return delegate;
+    }
+
+    @Override
+    public void addListener(RuliiListener listener) {
+        delegate.addListener(listener);
+    }
+
+    @Override
+    public boolean removeListener(RuliiListener listener) {
+        return delegate.removeListener(listener);
+    }
+
+    @Override
+    public void addListener(RuleListener listener) {
+        delegate.addListener(listener);
+    }
+
+    @Override
+    public boolean removeListener(RuleListener listener) {
+        return delegate.removeListener(listener);
+    }
+
+    @Override
+    public void addListener(RuleSetListener listener) {
+        delegate.addListener(listener);
+    }
+
+    @Override
+    public boolean removeListener(RuleSetListener listener) {
+        return delegate.removeListener(listener);
+    }
+
+    @Override
+    public void addListener(RuleFlowListener listener) {
+        delegate.addListener(listener);
+    }
+
+    @Override
+    public boolean removeListener(RuleFlowListener listener) {
+        return delegate.removeListener(listener);
+    }
+
+    /**
+     * Clears the delegate's listeners. Global listeners are not affected.
+     */
+    @Override
+    public void clear() {
+        delegate.clear();
+    }
+
+    @Override
+    public void fireOnRuleStart(Rule rule) {
+        delegate.fireOnRuleStart(rule);
+        RuleListener[] global = GlobalListeners.ruleListeners;
+        if (global.length != 0) fireGlobal(global, listener -> listener.onRuleStart(rule));
+    }
+
+    @Override
+    public void fireOnRulePreConditionCheck(Rule rule, Condition condition, boolean result) {
+        delegate.fireOnRulePreConditionCheck(rule, condition, result);
+        RuleListener[] global = GlobalListeners.ruleListeners;
+        if (global.length != 0) fireGlobal(global, listener -> listener.onPreConditionCheck(rule, condition, result));
+    }
+
+    @Override
+    public void fireOnRuleConditionCheck(Rule rule, Condition condition, boolean result) {
+        delegate.fireOnRuleConditionCheck(rule, condition, result);
+        RuleListener[] global = GlobalListeners.ruleListeners;
+        if (global.length != 0) fireGlobal(global, listener -> listener.onGiven(rule, condition, result));
+    }
+
+    @Override
+    public void fireOnRuleAction(Rule rule, Action action) {
+        delegate.fireOnRuleAction(rule, action);
+        RuleListener[] global = GlobalListeners.ruleListeners;
+        if (global.length != 0) fireGlobal(global, listener -> listener.onThen(rule, action));
+    }
+
+    @Override
+    public void fireOnRuleOtherwiseAction(Rule rule, Action action) {
+        delegate.fireOnRuleOtherwiseAction(rule, action);
+        RuleListener[] global = GlobalListeners.ruleListeners;
+        if (global.length != 0) fireGlobal(global, listener -> listener.onOtherwise(rule, action));
+    }
+
+    @Override
+    public void fireOnRuleError(Rule rule, Exception e) {
+        delegate.fireOnRuleError(rule, e);
+        RuleListener[] global = GlobalListeners.ruleListeners;
+        if (global.length != 0) fireGlobal(global, listener -> listener.onRuleError(rule, e));
+    }
+
+    @Override
+    public void fireOnRuleEnd(Rule rule, RuleResult result) {
+        delegate.fireOnRuleEnd(rule, result);
+        RuleListener[] global = GlobalListeners.ruleListeners;
+        if (global.length != 0) fireGlobal(global, listener -> listener.onRuleEnd(rule, result));
+    }
+
+    @Override
+    public void fireOnRuleSetStart(RuleSet<?> ruleSet, NamedScope ruleSetScope) {
+        delegate.fireOnRuleSetStart(ruleSet, ruleSetScope);
+        RuleSetListener[] global = GlobalListeners.ruleSetListeners;
+        if (global.length != 0) fireGlobal(global, listener -> listener.onRuleSetStart(ruleSet, ruleSetScope));
+    }
+
+    @Override
+    public void fireOnRuleSetPreConditionCheck(RuleSet<?> ruleSet, Condition condition, boolean result) {
+        delegate.fireOnRuleSetPreConditionCheck(ruleSet, condition, result);
+        RuleSetListener[] global = GlobalListeners.ruleSetListeners;
+        if (global.length != 0) fireGlobal(global, listener -> listener.onRuleSetPreConditionCheck(ruleSet, condition, result));
+    }
+
+    @Override
+    public void fireOnRuleSetInitializer(RuleSet<?> ruleSet, Action initializer) {
+        delegate.fireOnRuleSetInitializer(ruleSet, initializer);
+        RuleSetListener[] global = GlobalListeners.ruleSetListeners;
+        if (global.length != 0) fireGlobal(global, listener -> listener.onRuleSetInitializer(ruleSet, initializer));
+    }
+
+    @Override
+    public void fireOnRuleSetRuleRun(RuleSet<?> ruleSet, Rule rule, RuleResult executionResult, RuleSetExecutionStatus status) {
+        delegate.fireOnRuleSetRuleRun(ruleSet, rule, executionResult, status);
+        RuleSetListener[] global = GlobalListeners.ruleSetListeners;
+        if (global.length != 0) fireGlobal(global, listener -> listener.onRuleSetRuleRun(ruleSet, rule, executionResult, status));
+    }
+
+    @Override
+    public void fireOnRuleSetStop(RuleSet<?> ruleSet, Condition stopCondition, RuleSetExecutionStatus status) {
+        delegate.fireOnRuleSetStop(ruleSet, stopCondition, status);
+        RuleSetListener[] global = GlobalListeners.ruleSetListeners;
+        if (global.length != 0) fireGlobal(global, listener -> listener.onRuleSetStop(ruleSet, stopCondition, status));
+    }
+
+    @Override
+    public void fireOnRuleSetFinalizer(RuleSet<?> ruleSet, Action finalizer) {
+        delegate.fireOnRuleSetFinalizer(ruleSet, finalizer);
+        RuleSetListener[] global = GlobalListeners.ruleSetListeners;
+        if (global.length != 0) fireGlobal(global, listener -> listener.onRuleSetFinalizer(ruleSet, finalizer));
+    }
+
+    @Override
+    public void fireOnRuleSetResult(RuleSet<?> ruleSet, Function<?> resultExtractor, RuleSetExecutionStatus status) {
+        delegate.fireOnRuleSetResult(ruleSet, resultExtractor, status);
+        RuleSetListener[] global = GlobalListeners.ruleSetListeners;
+        if (global.length != 0) fireGlobal(global, listener -> listener.onRuleSetResult(ruleSet, resultExtractor, status));
+    }
+
+    @Override
+    public void fireOnRuleSetEnd(RuleSet<?> ruleSet, NamedScope ruleSetScope, RuleSetExecutionStatus status) {
+        delegate.fireOnRuleSetEnd(ruleSet, ruleSetScope, status);
+        RuleSetListener[] global = GlobalListeners.ruleSetListeners;
+        if (global.length != 0) fireGlobal(global, listener -> listener.onRuleSetEnd(ruleSet, ruleSetScope, status));
+    }
+
+    @Override
+    public void fireOnRuleSetError(RuleSet<?> ruleSet, RuleSetExecutionStatus status, Exception e) {
+        delegate.fireOnRuleSetError(ruleSet, status, e);
+        RuleSetListener[] global = GlobalListeners.ruleSetListeners;
+        if (global.length != 0) fireGlobal(global, listener -> listener.onRuleSetError(ruleSet, status, e));
+    }
+
+    @Override
+    public void fireOnRuleFlowStart(RuleFlow<?> ruleFlow, NamedScope ruleFlowScope) {
+        delegate.fireOnRuleFlowStart(ruleFlow, ruleFlowScope);
+        RuleFlowListener[] global = GlobalListeners.ruleFlowListeners;
+        if (global.length != 0) fireGlobal(global, listener -> listener.onRuleFlowStart(ruleFlow, ruleFlowScope));
+    }
+
+    @Override
+    public void fireOnRuleFlowCommandExecuted(RuleFlow<?> ruleFlow, RuleFlowCommand command) {
+        delegate.fireOnRuleFlowCommandExecuted(ruleFlow, command);
+        RuleFlowListener[] global = GlobalListeners.ruleFlowListeners;
+        if (global.length != 0) fireGlobal(global, listener -> listener.onRuleFlowCommandExecuted(ruleFlow, command));
+    }
+
+    @Override
+    public void fireOnRuleFlowEarlyExit(RuleFlow<?> ruleFlow, Object result) {
+        delegate.fireOnRuleFlowEarlyExit(ruleFlow, result);
+        RuleFlowListener[] global = GlobalListeners.ruleFlowListeners;
+        if (global.length != 0) fireGlobal(global, listener -> listener.onRuleFlowEarlyExit(ruleFlow, result));
+    }
+
+    @Override
+    public void fireOnRuleFlowExceptionHandled(RuleFlow<?> ruleFlow, Exception e, boolean stepLevel) {
+        delegate.fireOnRuleFlowExceptionHandled(ruleFlow, e, stepLevel);
+        RuleFlowListener[] global = GlobalListeners.ruleFlowListeners;
+        if (global.length != 0) fireGlobal(global, listener -> listener.onRuleFlowExceptionHandled(ruleFlow, e, stepLevel));
+    }
+
+    @Override
+    public void fireOnRuleFlowFinalizer(RuleFlow<?> ruleFlow, Action finalizer) {
+        delegate.fireOnRuleFlowFinalizer(ruleFlow, finalizer);
+        RuleFlowListener[] global = GlobalListeners.ruleFlowListeners;
+        if (global.length != 0) fireGlobal(global, listener -> listener.onRuleFlowFinalizer(ruleFlow, finalizer));
+    }
+
+    @Override
+    public void fireOnRuleFlowResult(RuleFlow<?> ruleFlow, Function<?> resultExtractor) {
+        delegate.fireOnRuleFlowResult(ruleFlow, resultExtractor);
+        RuleFlowListener[] global = GlobalListeners.ruleFlowListeners;
+        if (global.length != 0) fireGlobal(global, listener -> listener.onRuleFlowResult(ruleFlow, resultExtractor));
+    }
+
+    @Override
+    public void fireOnRuleFlowError(RuleFlow<?> ruleFlow, Exception e) {
+        delegate.fireOnRuleFlowError(ruleFlow, e);
+        RuleFlowListener[] global = GlobalListeners.ruleFlowListeners;
+        if (global.length != 0) fireGlobal(global, listener -> listener.onRuleFlowError(ruleFlow, e));
+    }
+
+    @Override
+    public void fireOnRuleFlowEnd(RuleFlow<?> ruleFlow, NamedScope ruleFlowScope) {
+        delegate.fireOnRuleFlowEnd(ruleFlow, ruleFlowScope);
+        RuleFlowListener[] global = GlobalListeners.ruleFlowListeners;
+        if (global.length != 0) fireGlobal(global, listener -> listener.onRuleFlowEnd(ruleFlow, ruleFlowScope));
+    }
+
+    /**
+     * Tells each global listener, logging and skipping one that throws, as {@link DefaultTracer} does for its own.
+     */
+    private static <T> void fireGlobal(T[] listeners, Consumer<T> action) {
+        for (T listener : listeners) {
+            try {
+                action.accept(listener);
+            } catch (Exception e) {
+                logger.warn("Global tracer listener [" + listener + "] threw an exception handling an event. Ignoring.", e);
+            }
+        }
+    }
+
+    @Override
+    public String toString() {
+        return "ContextTracer{" +
+                "delegate=" + delegate +
+                '}';
+    }
+}

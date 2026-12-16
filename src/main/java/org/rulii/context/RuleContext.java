@@ -33,6 +33,7 @@ import org.rulii.script.ScriptProcessorFactory;
 import org.rulii.script.ScriptProcessorManager;
 import org.rulii.text.MessageFormatter;
 import org.rulii.text.MessageResolver;
+import org.rulii.trace.ContextTracer;
 import org.rulii.trace.Tracer;
 import org.rulii.util.reflect.ObjectFactory;
 
@@ -156,7 +157,7 @@ public class RuleContext implements Immutator<RuleContext> {
         this.messageFormatter = messageFormatter;
         this.messageResolver = messageResolver;
         this.objectFactory = objectFactory;
-        this.tracer = tracer;
+        this.tracer = ContextTracer.wrap(tracer);
         this.converterRegistry = converterRegistry;
         this.clock = clock;
         this.executorService = executorService;
@@ -219,7 +220,9 @@ public class RuleContext implements Immutator<RuleContext> {
     }
 
     /**
-     * Returns the tracer used to record rule execution events.
+     * Returns the tracer used to record rule execution events: a {@link ContextTracer} wrapping the tracer this
+     * context was given, which tells that tracer first and then any global listeners. Listeners added through it
+     * reach the given tracer; {@link ContextTracer#getDelegate()} returns the given tracer itself.
      *
      * @return the tracer; never null.
      */

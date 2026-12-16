@@ -38,6 +38,7 @@ import org.rulii.script.ScriptProcessorFactory;
 import org.rulii.script.ScriptProcessorManager;
 import org.rulii.text.MessageFormatter;
 import org.rulii.text.MessageResolver;
+import org.rulii.trace.ContextTracer;
 import org.rulii.trace.Tracer;
 import org.rulii.util.reflect.ObjectFactory;
 
@@ -169,7 +170,8 @@ public class RuleContextTest {
 
         RuleContext context = RuleContext.builder().with(options).build();
 
-        Assertions.assertSame(customTracer, context.getTracer(),
+        // 2.4: the context holds a ContextTracer wrapping the tracer it was given.
+        Assertions.assertSame(customTracer, ((ContextTracer) context.getTracer()).getDelegate(),
                 "A custom RuleContextOptions' tracer must be picked up when building a fresh context.");
     }
 

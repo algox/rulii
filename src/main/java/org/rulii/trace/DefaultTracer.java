@@ -43,7 +43,8 @@ import java.util.function.Consumer;
  * Default implementation of {@link Tracer}.
  *
  * <p>Maintains separate listener sets for rules, rule sets, and rule flows and dispatches
- * each fire-method to the appropriate set.
+ * each fire-method to the appropriate set. A fire-method whose set is empty returns before creating anything,
+ * so an event nobody listens to allocates nothing, whatever the JIT inlines.
  *
  * <p>A listener that throws is logged and skipped, not propagated — a bug in one listener must
  * never affect other listeners, nor be mistaken by the caller for a failure of the rule/ruleset/
@@ -133,121 +134,145 @@ public class DefaultTracer implements Tracer {
 
     @Override
     public void fireOnRuleStart(Rule rule) {
+        if (ruleListeners.isEmpty()) return;
         fireEvent(ruleListeners, listener -> listener.onRuleStart(rule));
     }
 
     @Override
     public void fireOnRulePreConditionCheck(Rule rule, Condition condition, boolean result) {
+        if (ruleListeners.isEmpty()) return;
         fireEvent(ruleListeners, listener -> listener.onPreConditionCheck(rule, condition, result));
     }
 
     @Override
     public void fireOnRuleConditionCheck(Rule rule, Condition condition, boolean result) {
+        if (ruleListeners.isEmpty()) return;
         fireEvent(ruleListeners, listener -> listener.onGiven(rule, condition, result));
     }
 
     @Override
     public void fireOnRuleAction(Rule rule, Action action) {
+        if (ruleListeners.isEmpty()) return;
         fireEvent(ruleListeners, listener -> listener.onThen(rule, action));
     }
 
     @Override
     public void fireOnRuleOtherwiseAction(Rule rule, Action action) {
+        if (ruleListeners.isEmpty()) return;
         fireEvent(ruleListeners, listener -> listener.onOtherwise(rule, action));
     }
 
     @Override
     public void fireOnRuleError(Rule rule, Exception e) {
+        if (ruleListeners.isEmpty()) return;
         fireEvent(ruleListeners, listener -> listener.onRuleError(rule, e));
     }
 
     @Override
     public void fireOnRuleEnd(Rule rule, RuleResult result) {
+        if (ruleListeners.isEmpty()) return;
         fireEvent(ruleListeners, listener -> listener.onRuleEnd(rule, result));
     }
 
     @Override
     public void fireOnRuleSetStart(RuleSet<?> ruleSet, NamedScope ruleSetScope) {
+        if (ruleSetListeners.isEmpty()) return;
         fireEvent(ruleSetListeners, listener -> listener.onRuleSetStart(ruleSet, ruleSetScope));
     }
 
     @Override
     public void fireOnRuleSetPreConditionCheck(RuleSet<?> ruleSet, Condition condition, boolean result) {
+        if (ruleSetListeners.isEmpty()) return;
         fireEvent(ruleSetListeners, listener -> listener.onRuleSetPreConditionCheck(ruleSet, condition, result));
     }
 
     @Override
     public void fireOnRuleSetInitializer(RuleSet<?> ruleSet, Action initializer) {
+        if (ruleSetListeners.isEmpty()) return;
         fireEvent(ruleSetListeners, listener -> listener.onRuleSetInitializer(ruleSet, initializer));
     }
 
     @Override
     public void fireOnRuleSetFinalizer(RuleSet<?> ruleSet, Action finalizer) {
+        if (ruleSetListeners.isEmpty()) return;
         fireEvent(ruleSetListeners, listener -> listener.onRuleSetFinalizer(ruleSet, finalizer));
     }
 
     @Override
     public void fireOnRuleSetRuleRun(RuleSet<?> ruleSet, Rule rule, RuleResult executionResult, RuleSetExecutionStatus status) {
+        if (ruleSetListeners.isEmpty()) return;
         fireEvent(ruleSetListeners, listener -> listener.onRuleSetRuleRun(ruleSet, rule, executionResult, status));
     }
 
     @Override
     public void fireOnRuleSetStop(RuleSet<?> ruleSet, Condition stopCondition, RuleSetExecutionStatus status) {
+        if (ruleSetListeners.isEmpty()) return;
         fireEvent(ruleSetListeners, listener -> listener.onRuleSetStop(ruleSet, stopCondition, status));
     }
 
     @Override
     public void fireOnRuleSetResult(RuleSet<?> ruleSet, Function<?> resultExtractor, RuleSetExecutionStatus status) {
+        if (ruleSetListeners.isEmpty()) return;
         fireEvent(ruleSetListeners, listener -> listener.onRuleSetResult(ruleSet, resultExtractor, status));
     }
 
     @Override
     public void fireOnRuleSetEnd(RuleSet<?> ruleSet, NamedScope ruleSetScope, RuleSetExecutionStatus status) {
+        if (ruleSetListeners.isEmpty()) return;
         fireEvent(ruleSetListeners, listener -> listener.onRuleSetEnd(ruleSet, ruleSetScope, status));
     }
 
     @Override
     public void fireOnRuleSetError(RuleSet<?> ruleSet, RuleSetExecutionStatus status, Exception e) {
+        if (ruleSetListeners.isEmpty()) return;
         fireEvent(ruleSetListeners, listener -> listener.onRuleSetError(ruleSet, status, e));
     }
 
     @Override
     public void fireOnRuleFlowStart(RuleFlow<?> ruleFlow, NamedScope ruleFlowScope) {
+        if (ruleFlowListeners.isEmpty()) return;
         fireEvent(ruleFlowListeners, listener -> listener.onRuleFlowStart(ruleFlow, ruleFlowScope));
     }
 
     @Override
     public void fireOnRuleFlowCommandExecuted(RuleFlow<?> ruleFlow, RuleFlowCommand command) {
+        if (ruleFlowListeners.isEmpty()) return;
         fireEvent(ruleFlowListeners, listener -> listener.onRuleFlowCommandExecuted(ruleFlow, command));
     }
 
     @Override
     public void fireOnRuleFlowEarlyExit(RuleFlow<?> ruleFlow, Object result) {
+        if (ruleFlowListeners.isEmpty()) return;
         fireEvent(ruleFlowListeners, listener -> listener.onRuleFlowEarlyExit(ruleFlow, result));
     }
 
     @Override
     public void fireOnRuleFlowExceptionHandled(RuleFlow<?> ruleFlow, Exception e, boolean stepLevel) {
+        if (ruleFlowListeners.isEmpty()) return;
         fireEvent(ruleFlowListeners, listener -> listener.onRuleFlowExceptionHandled(ruleFlow, e, stepLevel));
     }
 
     @Override
     public void fireOnRuleFlowFinalizer(RuleFlow<?> ruleFlow, Action finalizer) {
+        if (ruleFlowListeners.isEmpty()) return;
         fireEvent(ruleFlowListeners, listener -> listener.onRuleFlowFinalizer(ruleFlow, finalizer));
     }
 
     @Override
     public void fireOnRuleFlowResult(RuleFlow<?> ruleFlow, Function<?> resultExtractor) {
+        if (ruleFlowListeners.isEmpty()) return;
         fireEvent(ruleFlowListeners, listener -> listener.onRuleFlowResult(ruleFlow, resultExtractor));
     }
 
     @Override
     public void fireOnRuleFlowError(RuleFlow<?> ruleFlow, Exception e) {
+        if (ruleFlowListeners.isEmpty()) return;
         fireEvent(ruleFlowListeners, listener -> listener.onRuleFlowError(ruleFlow, e));
     }
 
     @Override
     public void fireOnRuleFlowEnd(RuleFlow<?> ruleFlow, NamedScope ruleFlowScope) {
+        if (ruleFlowListeners.isEmpty()) return;
         fireEvent(ruleFlowListeners, listener -> listener.onRuleFlowEnd(ruleFlow, ruleFlowScope));
     }
 

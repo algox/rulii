@@ -9,6 +9,11 @@
 #### Converters
 - Text converts to `LocalTime` (`09:30`) and `Duration` (`PT15M`) through the standard converter registry.
 
+#### Tracing
+- Global listeners: `ContextTracer.addGlobalListener(...)` (and `removeGlobalListener`) registers a `RuliiListener`, `RuleListener`, `RuleSetListener` or `RuleFlowListener` that receives the events of every run in the JVM, whichever context, tracer or thread the run uses, including runs started with `run(bindings)`. Meant for tools that observe all runs (a test kit, metrics, a run viewer); a global listener must be thread-safe, is told after the context's own tracer, and is logged and skipped if it throws.
+- **Behaviour change:** every `RuleContext` now holds a `ContextTracer` wrapping the tracer it was given, so `ruleContext.getTracer()` returns that wrapper rather than the object passed to `traceUsing(...)` or returned by the options. Listeners added through it still reach the given tracer; `((ContextTracer) ruleContext.getTracer()).getDelegate()` returns the given tracer. Code that compares `getTracer()` by identity or casts it to its own tracer class needs `getDelegate()`. A custom `Tracer` implementation needs no change.
+- `DefaultTracer` returns straight away from an event with no listeners of its kind, creating nothing, rather than relying on the JIT to remove the objects.
+
 #### Rule sets
 - The conditions of `RuleSetConditions` work in a rule set run inside another rule set's run. `stopOnPassCount`, `stopWhenOnePasses`, `stopOnFailCount`, `stopWhenOneFails`, `stopOnSkipCount`, `stopWhenOneFailsOrSkipped`, `allMustPass`, `oneMustPass`, `noneCanPass` and `onlyOneCanPass` found the reserved `ruleSetStatus` and `ruleSet` bindings by type, which looks through every scope: a rule set run from a rule of another rule set (on the same context) saw both runs and failed with `BindingException: Multiple matches found`, and so did a run whose caller had bound a value of type `RuleSetExecutionStatus` or `RuleSet` itself. They now find them by name and type, which gives the innermost run's, so each condition reads the rule set it belongs to. A rule set that is not nested behaves as before.
 
