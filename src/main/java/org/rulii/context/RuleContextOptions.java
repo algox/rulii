@@ -55,6 +55,24 @@ public interface RuleContextOptions {
     }
 
     /**
+     * Builds options: from the standard ones ({@code builder().standard()}) or existing ones
+     * ({@code builder().with(options)}), changing what is needed.
+     *
+     * <pre>{@code
+     * RuleContextOptions options = RuleContextOptions.builder().standard()
+     *         .clock(Clock.fixed(Instant.parse("2026-12-16T09:00:00Z"), ZoneOffset.UTC))
+     *         .locale(Locale.UK)
+     *         .build();
+     * }</pre>
+     *
+     * @return the builder entry point; never null.
+     * @since 2.4
+     */
+    static RuleContextOptionsBuilderBuilder builder() {
+        return RuleContextOptionsBuilderBuilder.getInstance();
+    }
+
+    /**
      * Returns the binding-matching strategy that defines how rule parameters are resolved against bindings.
      *
      * @return the matching strategy; never null.

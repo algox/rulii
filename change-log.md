@@ -9,6 +9,9 @@
 #### Converters
 - Text converts to `LocalTime` (`09:30`) and `Duration` (`PT15M`) through the standard converter registry.
 
+#### Rule context
+- `RuleContextOptions.builder()` builds options: `standard()` starts from the standard options, `with(options)` from existing ones of any implementation; the setters are named as on `RuleContextBuilder` (`clock`, `locale`, `messageResolver`, `registry`, `executeUsing`, `traceUsing`, `matchUsing`, `paramResolver`, `messageFormatter`, `objectFactory`, `converterRegistry`). Options built once make any number of contexts (`RuleContext.builder().with(options)`), which share the options' services (tracer, registry, executor) as contexts made from the standard options do. Replaces implementing `RuleContextOptions` by hand to change one or two services.
+
 #### Tracing
 - Global listeners: `ContextTracer.addGlobalListener(...)` (and `removeGlobalListener`) registers a `RuliiListener`, `RuleListener`, `RuleSetListener` or `RuleFlowListener` that receives the events of every run in the JVM, whichever context, tracer or thread the run uses, including runs started with `run(bindings)`. Meant for tools that observe all runs (a test kit, metrics, a run viewer); a global listener must be thread-safe, is told after the context's own tracer, and is logged and skipped if it throws.
 - **Behaviour change:** every `RuleContext` now holds a `ContextTracer` wrapping the tracer it was given, so `ruleContext.getTracer()` returns that wrapper rather than the object passed to `traceUsing(...)` or returned by the options. Listeners added through it still reach the given tracer; `((ContextTracer) ruleContext.getTracer()).getDelegate()` returns the given tracer. Code that compares `getTracer()` by identity or casts it to its own tracer class needs `getDelegate()`. A custom `Tracer` implementation needs no change.
