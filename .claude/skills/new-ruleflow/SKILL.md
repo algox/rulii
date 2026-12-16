@@ -279,7 +279,7 @@ public abstract class MyBaseBuilder<SELF extends MyBaseBuilder<SELF>>
 }
 ```
 
-See `src/test/java/org/rulii/test/ruleflow/CustomRuleFlowTest.java` for a working example.
+See `src/test/java/org/rulii/tests/ruleflow/CustomRuleFlowTest.java` for a working example.
 
 ---
 
@@ -304,6 +304,6 @@ See `src/test/java/org/rulii/test/ruleflow/CustomRuleFlowTest.java` for a workin
 
 ## Reference tests
 
-- `src/test/java/org/rulii/test/ruleflow/RuleFlowTest.java` — 129 tests covering every construct
-- `src/test/java/org/rulii/test/ruleflow/RuleFlowTracerTest.java` — tracer/listener integration
-- `src/test/java/org/rulii/test/ruleflow/CustomRuleFlowTest.java` — custom container extension
+- `src/test/java/org/rulii/tests/ruleflow/RuleFlowTest.java` — 129 tests covering every construct
+- `src/test/java/org/rulii/tests/ruleflow/RuleFlowTracerTest.java` — tracer/listener integration
+- `src/test/java/org/rulii/tests/ruleflow/CustomRuleFlowTest.java` — custom container extension

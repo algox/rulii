@@ -55,7 +55,7 @@ Keep a pull request to one thing. A fix and a refactoring are two pull requests.
 
 ## Tests
 
-Tests are JUnit 5 and live under `src/test/java/org/rulii/test`, in the package that matches what they test. A bug
+Tests are JUnit 5 and live under `src/test/java/org/rulii/tests`, in the package that matches what they test. A bug
 fix comes with a test that fails without it. A new rule, validator or builder method comes with tests for the passing
 case, the failing case and the skipped case.
 

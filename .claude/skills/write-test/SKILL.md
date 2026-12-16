@@ -8,7 +8,7 @@ user-invocable: true
 
 Use this guide when writing JUnit 6 tests for rules, validation rules, RuleSets, bindings, or any other rulii component.
 
-Tests live in `src/test/java/org/rulii/test/`.
+Tests live in `src/test/java/org/rulii/tests/`.
 
 ---
 
@@ -19,7 +19,7 @@ Tests live in `src/test/java/org/rulii/test/`.
  * This software is licensed under the Apache 2 license, quoted below.
  * ... (copy the full header from any existing test, e.g. validation/DescribeTest.java)
  */
-package org.rulii.test.<package>;
+package org.rulii.tests.<package>;
 
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
