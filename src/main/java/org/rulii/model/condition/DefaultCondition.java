@@ -55,7 +55,9 @@ public class DefaultCondition extends AbstractRunnable implements Condition {
             values = ruleContext.getParameterResolver().resolve(matches, getDefinition(), ruleContext.getBindings(),
                     ruleContext.getMatchingStrategy(), ruleContext.getConverterRegistry(), ruleContext.getObjectFactory());
             // run the condition
-            Object result = run(matches, values);
+            Object result = ruleContext.getContextTracer().hasCallListeners()
+                    ? runTraced(ruleContext, matches, values)
+                    : run(matches, values);
             // Check the result
             if (result == null) throw new UnrulyException("Condition excepts a boolean return type. Actual [null]");
             if (!(result instanceof Boolean)) throw new UnrulyException("Condition expects a boolean return type. " +

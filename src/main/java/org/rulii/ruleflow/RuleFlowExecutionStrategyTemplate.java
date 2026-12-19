@@ -27,7 +27,9 @@ import org.rulii.lib.apache.commons.logging.LogFactory;
 import org.rulii.lib.spring.util.Assert;
 import org.rulii.model.InputParameter;
 import org.rulii.model.UnrulyException;
+import org.rulii.trace.ContextTracer;
 
+import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -60,8 +62,22 @@ public abstract class RuleFlowExecutionStrategyTemplate<T> implements RuleFlowEx
      * @param ruleContext the active context; must not be null.
      */
     protected void checkInputParameters(RuleFlow<?> ruleFlow, RuleContext ruleContext) {
-        ruleFlow.getInputParameters()
-                .forEach(p -> checkInputParameter(p, ruleFlow, ruleContext));
+        List<InputParameter<?>> parameters = ruleFlow.getInputParameters();
+        ContextTracer tracer = ruleContext.getContextTracer();
+
+        if (parameters.isEmpty() || !tracer.hasCallListeners()) {
+            parameters.forEach(p -> checkInputParameter(p, ruleFlow, ruleContext));
+            return;
+        }
+
+        try {
+            parameters.forEach(p -> checkInputParameter(p, ruleFlow, ruleContext));
+        } catch (RuntimeException e) {
+            tracer.fireOnInputCheck(ruleContext, ruleFlow, parameters, e);
+            throw e;
+        }
+
+        tracer.fireOnInputCheck(ruleContext, ruleFlow, parameters, null);
     }
 
     /**

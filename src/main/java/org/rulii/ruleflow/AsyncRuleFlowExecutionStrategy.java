@@ -19,6 +19,7 @@ package org.rulii.ruleflow;
 
 import org.rulii.context.RuleContext;
 import org.rulii.model.UnrulyException;
+import org.rulii.trace.ContextTracer;
 
 import java.util.concurrent.CompletableFuture;
 
@@ -45,15 +46,20 @@ class AsyncRuleFlowExecutionStrategy<T> extends RuleFlowExecutionStrategyTemplat
         // Fork here, on the calling thread, so the fork captures the caller's scopes as they stand now.
         RuleContext forked = ruleContext.fork();
 
-        return CompletableFuture.supplyAsync(() -> {
+        return CompletableFuture.supplyAsync(forked.getContextTracer().carry(forked, () -> {
             RuleFlowExecutionStrategy<T> strategy = RuleFlowExecutionStrategy.build();
+            ContextTracer tracer = forked.getContextTracer();
+            if (!tracer.hasCallListeners()) return runFlow(strategy, ruleFlow, forked);
+            return tracer.traceRun(forked, ruleFlow, () -> runFlow(strategy, ruleFlow, forked));
+        }), ruleContext.getExecutorService());
+    }
 
-            try {
-                return strategy.run(ruleFlow, forked);
-            } catch (RuleFlowReturn r) {
-                return (T) r.getResult();
-            }
-
-        }, ruleContext.getExecutorService());
+    @SuppressWarnings("unchecked")
+    private T runFlow(RuleFlowExecutionStrategy<T> strategy, RuleFlow<?> ruleFlow, RuleContext ruleContext) {
+        try {
+            return strategy.run(ruleFlow, ruleContext);
+        } catch (RuleFlowReturn r) {
+            return (T) r.getResult();
+        }
     }
 }

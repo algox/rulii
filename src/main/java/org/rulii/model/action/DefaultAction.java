@@ -64,7 +64,8 @@ public class DefaultAction extends AbstractRunnable implements Action {
             values = ruleContext.getParameterResolver().resolve(matches, getDefinition(), ruleContext.getBindings(),
                     ruleContext.getMatchingStrategy(), ruleContext.getConverterRegistry(), ruleContext.getObjectFactory());
             // run the action
-            run(matches, values);
+            if (ruleContext.getContextTracer().hasCallListeners()) runTraced(ruleContext, matches, values);
+            else run(matches, values);
             return null;
         } catch (UnrulyException e) {
             throw e;

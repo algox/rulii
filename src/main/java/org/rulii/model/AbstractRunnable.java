@@ -18,7 +18,9 @@
 package org.rulii.model;
 
 import org.rulii.bind.match.ParameterMatch;
+import org.rulii.context.RuleContext;
 import org.rulii.lib.spring.util.Assert;
+import org.rulii.trace.ContextTracer;
 import org.rulii.util.reflect.MethodExecutor;
 
 import java.util.List;
@@ -77,6 +79,35 @@ public abstract class AbstractRunnable implements Identifiable, Definable<Method
         } catch (Throwable e) {
             throw new UnrulyException("Error trying to execute [" + getDefinition().getMethod()
                     + "] with arguments [" + args + "]", e);
+        }
+    }
+
+    /**
+     * Executes as {@link #run(List, List)} does, telling the context's call listeners about the call first and
+     * about its outcome after. Called instead of {@code run(matches, args)} only when the context's tracer
+     * {@link ContextTracer#hasCallListeners() has call listeners}.
+     *
+     * @param ruleContext the context the call runs in.
+     * @param matches matched Bindings.
+     * @param args actual method args.
+     * @return result of the execution.
+     * @since 2.4
+     */
+    protected Object runTraced(RuleContext ruleContext, List<ParameterMatch> matches, List<Object> args) {
+        ContextTracer tracer = ruleContext.getContextTracer();
+        Runnable<?> runnable = (Runnable<?>) this;
+        tracer.fireOnCallStart(ruleContext, runnable, matches, args);
+        Object result = null;
+        Exception failure = null;
+
+        try {
+            result = run(matches, args);
+            return result;
+        } catch (RuntimeException e) {
+            failure = e;
+            throw e;
+        } finally {
+            tracer.fireOnCallEnd(ruleContext, runnable, result, failure);
         }
     }
 

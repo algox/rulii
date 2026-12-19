@@ -40,10 +40,12 @@ final class GlobalListeners {
     static final RuleListener[] NO_RULE_LISTENERS = new RuleListener[0];
     static final RuleSetListener[] NO_RULE_SET_LISTENERS = new RuleSetListener[0];
     static final RuleFlowListener[] NO_RULE_FLOW_LISTENERS = new RuleFlowListener[0];
+    static final CallListener[] NO_CALL_LISTENERS = new CallListener[0];
 
     static volatile RuleListener[] ruleListeners = NO_RULE_LISTENERS;
     static volatile RuleSetListener[] ruleSetListeners = NO_RULE_SET_LISTENERS;
     static volatile RuleFlowListener[] ruleFlowListeners = NO_RULE_FLOW_LISTENERS;
+    static volatile CallListener[] callListeners = NO_CALL_LISTENERS;
 
     private GlobalListeners() {
         super();
@@ -67,6 +69,16 @@ final class GlobalListeners {
         RuleSetListener[] current = ruleSetListeners;
         ruleSetListeners = removed(current, listener, RuleSetListener[]::new);
         return ruleSetListeners != current;
+    }
+
+    static synchronized void add(CallListener listener) {
+        callListeners = added(callListeners, listener);
+    }
+
+    static synchronized boolean remove(CallListener listener) {
+        CallListener[] current = callListeners;
+        callListeners = removed(current, listener, CallListener[]::new);
+        return callListeners != current;
     }
 
     static synchronized void add(RuleFlowListener listener) {

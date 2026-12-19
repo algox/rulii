@@ -25,8 +25,10 @@ import org.rulii.bind.ScopedBindings;
 import org.rulii.context.RuleContext;
 import org.rulii.convert.ConverterRegistry;
 import org.rulii.script.Script;
+import org.rulii.trace.ContextTracer;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -182,7 +184,19 @@ final class TableLogic {
         // the pre-condition did not hold: the table did not run
         if (binding == null) return new Decision(name, hitPolicy, List.of());
         DecisionTableRun run = binding.getValue();
+        Decision result = decide(run, ruleContext);
 
+        ContextTracer tracer = ruleContext.getContextTracer();
+        if (tracer.hasCallListeners()) {
+            Map<String, Object> inputValues = new LinkedHashMap<>();
+            for (int i = 0; i < inputs.size(); i++) inputValues.put(inputs.get(i).getName(), run.input(i));
+            tracer.fireOnDecision(ruleContext, Collections.unmodifiableMap(inputValues), result);
+        }
+
+        return result;
+    }
+
+    private Decision decide(DecisionTableRun run, RuleContext ruleContext) {
         List<Integer> hits = run.matches();
 
         if (hitPolicy == HitPolicy.UNIQUE && hits.size() > 1) {

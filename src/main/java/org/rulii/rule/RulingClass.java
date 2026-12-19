@@ -22,6 +22,7 @@ import org.rulii.lib.spring.util.Assert;
 import org.rulii.model.UnrulyException;
 import org.rulii.model.action.Action;
 import org.rulii.model.condition.Condition;
+import org.rulii.trace.ContextTracer;
 
 import java.util.Collections;
 import java.util.List;
@@ -90,7 +91,9 @@ public class RulingClass<T> implements Rule {
     @Override
     public final RuleResult run(RuleContext ruleContext) throws UnrulyException {
         Assert.notNull(ruleContext, "context cannot be null");
-        return executionStrategy.run(this, ruleContext);
+        ContextTracer tracer = ruleContext.getContextTracer();
+        if (!tracer.hasCallListeners()) return executionStrategy.run(this, ruleContext);
+        return tracer.traceRun(ruleContext, this, () -> executionStrategy.run(this, ruleContext));
     }
 
     @Override

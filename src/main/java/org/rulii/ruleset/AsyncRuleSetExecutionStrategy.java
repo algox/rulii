@@ -19,6 +19,7 @@ package org.rulii.ruleset;
 
 import org.rulii.context.RuleContext;
 import org.rulii.model.UnrulyException;
+import org.rulii.trace.ContextTracer;
 
 import java.util.concurrent.CompletableFuture;
 
@@ -48,9 +49,11 @@ public class AsyncRuleSetExecutionStrategy<T> extends RuleSetExecutionStrategyTe
         // Fork here, on the calling thread, so the fork captures the caller's scopes as they stand now.
         RuleContext forked = ruleContext.fork();
 
-        return CompletableFuture.supplyAsync(() -> {
+        return CompletableFuture.supplyAsync(forked.getContextTracer().carry(forked, () -> {
             RuleSetExecutionStrategy<T> strategy = RuleSetExecutionStrategy.build();
-            return strategy.run(ruleSet, forked);
-        }, ruleContext.getExecutorService());
+            ContextTracer tracer = forked.getContextTracer();
+            if (!tracer.hasCallListeners()) return strategy.run(ruleSet, forked);
+            return tracer.traceRun(forked, ruleSet, () -> strategy.run(ruleSet, forked));
+        }), ruleContext.getExecutorService());
     }
 }

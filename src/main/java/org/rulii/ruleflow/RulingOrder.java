@@ -27,6 +27,7 @@ import org.rulii.model.UnrulyException;
 import org.rulii.model.action.Action;
 import org.rulii.model.function.Function;
 import org.rulii.ruleflow.command.RuleFlowCommand;
+import org.rulii.trace.ContextTracer;
 
 import java.util.Collections;
 import java.util.List;
@@ -84,9 +85,16 @@ final class RulingOrder<T> implements RuleFlow<T> {
     @SuppressWarnings("unchecked")
     public T run(RuleContext context) throws UnrulyException {
         Assert.notNull(context, "context cannot be null.");
+        RuleContext ruleContext = applyContextConfigurator(context);
+        ContextTracer tracer = ruleContext.getContextTracer();
+        if (!tracer.hasCallListeners()) return runFlow(ruleContext);
+        return tracer.traceRun(ruleContext, this, () -> runFlow(ruleContext));
+    }
 
+    @SuppressWarnings("unchecked")
+    private T runFlow(RuleContext ruleContext) {
         try {
-            return executionStrategy.run(this, applyContextConfigurator(context));
+            return executionStrategy.run(this, ruleContext);
         } catch (RuleFlowReturn r) {
             return (T) r.getResult();
         }

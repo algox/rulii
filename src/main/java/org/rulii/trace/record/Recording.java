@@ -1,0 +1,64 @@
+/*
+ * This software is licensed under the Apache 2 license, quoted below.
+ *
+ * Copyright (c) 1999-2026, Algorithmx Inc.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.rulii.trace.record;
+
+/**
+ * A recording started by {@link TraceRecorder#attach}: it records until {@link #stop()}.
+ *
+ * @author Max Arulananthan
+ * @since 2.4
+ */
+public final class Recording {
+
+    private final RecordingSession session;
+
+    Recording(RecordingSession session) {
+        super();
+        this.session = session;
+    }
+
+    /**
+     * @return the recording's id, start time and mode.
+     */
+    public TraceInfo getInfo() {
+        return session.getInfo();
+    }
+
+    /**
+     * @return whether {@link #stop()} was called.
+     */
+    public boolean isStopped() {
+        return !session.isActive();
+    }
+
+    /**
+     * Ends the recording and returns what ran while it was on. Work still running is in the trace, marked as not
+     * finished.
+     *
+     * @return the trace; never null.
+     * @throws IllegalStateException when the recording was already stopped.
+     */
+    public RuleTrace stop() {
+        return session.finish(null, null, false);
+    }
+
+    @Override
+    public String toString() {
+        return "Recording{" + getInfo() + "}";
+    }
+}

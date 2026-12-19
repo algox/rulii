@@ -28,6 +28,7 @@ import org.rulii.ruleflow.AsyncContextMode;
 import org.rulii.ruleflow.RuleFlowExceptionHandler;
 import org.rulii.ruleflow.RuleFlowExecutionContext;
 import org.rulii.ruleflow.info.CommandInfo;
+import org.rulii.trace.ContextTracer;
 
 import java.util.Collections;
 import java.util.List;
@@ -116,21 +117,26 @@ public class AsyncRunCommand implements RuleFlowCommand {
         }
 
         CompletableFuture<?> future;
+        // Each stage handed to another thread is carried, so call listeners can tell which run it belongs to
+        // (a no-op when there are none).
+        ContextTracer tracer = ruleContext.getContextTracer();
 
         if (target instanceof AsyncRunnable asyncTarget) {
             future = asyncTarget.runAsync(effectiveCtx);
         } else {
-            future = CompletableFuture.supplyAsync(() -> target.run(effectiveCtx), executor);
+            future = CompletableFuture.supplyAsync(tracer.carry(effectiveCtx, () -> target.run(effectiveCtx)), executor);
         }
 
         if (!continuation.isEmpty()) {
             RuleFlowExecutionContext continuationCtx = ctx.withRuleContext(effectiveCtx);
-            future = future.thenApplyAsync(result -> runContinuation(result, effectiveCtx, continuationCtx), executor);
+            future = future.thenApplyAsync(tracer.<Object, Object>carry(effectiveCtx,
+                    result -> runContinuation(result, effectiveCtx, continuationCtx)), executor);
         }
 
         // Always attach a failure stage - even with no step-level handler configured, an
         // unhandled failure still needs the chance to fall back to the flow's global handler.
-        future = future.handleAsync((result, ex) -> handleFailure(result, ex, ctx, effectiveCtx), executor);
+        future = future.handleAsync(tracer.<Object, Throwable, Object>carry(effectiveCtx,
+                (result, ex) -> handleFailure(result, ex, ctx, effectiveCtx)), executor);
 
         if (handle != null) {
             CompletableFuture<Object> boundHandle = handle;

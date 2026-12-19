@@ -18,9 +18,11 @@
 package org.rulii.ruleflow.command;
 
 import org.rulii.bind.ScopedBindings;
+import org.rulii.context.RuleContext;
 import org.rulii.lib.spring.util.Assert;
 import org.rulii.ruleflow.RuleFlowExecutionContext;
 import org.rulii.ruleflow.info.CommandInfo;
+import org.rulii.trace.ContextTracer;
 
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -71,6 +73,25 @@ public class BindCommand implements RuleFlowCommand {
 
     @Override
     public void execute(RuleFlowExecutionContext ctx) {
-        binder.accept(ctx.getRuleContext().getBindings());
+        RuleContext ruleContext = ctx.getRuleContext();
+        ContextTracer tracer = ruleContext.getContextTracer();
+
+        if (!tracer.hasCallListeners()) {
+            binder.accept(ruleContext.getBindings());
+            return;
+        }
+
+        // Someone records this run: tell them around the step, so they can see what it bound.
+        tracer.fireOnBindStart(ruleContext, ctx.getRuleFlow(), this);
+        Exception failure = null;
+
+        try {
+            binder.accept(ruleContext.getBindings());
+        } catch (RuntimeException e) {
+            failure = e;
+            throw e;
+        } finally {
+            tracer.fireOnBindEnd(ruleContext, ctx.getRuleFlow(), this, failure);
+        }
     }
 }

@@ -25,6 +25,7 @@ import org.rulii.model.action.Action;
 import org.rulii.model.condition.Condition;
 import org.rulii.model.function.Function;
 import org.rulii.rule.Rule;
+import org.rulii.trace.ContextTracer;
 import org.rulii.util.RuleUtils;
 
 import java.util.Collections;
@@ -94,7 +95,9 @@ public class RulingFamily<T> implements RuleSet<T> {
     @Override
     public T run(RuleContext ruleContext) throws UnrulyException {
         Assert.notNull(ruleContext, "context cannot be null");
-        return syncStrategy.run(this, ruleContext);
+        ContextTracer tracer = ruleContext.getContextTracer();
+        if (!tracer.hasCallListeners()) return syncStrategy.run(this, ruleContext);
+        return tracer.traceRun(ruleContext, this, () -> syncStrategy.run(this, ruleContext));
     }
 
     @Override

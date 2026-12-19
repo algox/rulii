@@ -64,7 +64,9 @@ public class DefaultFunction<T> extends AbstractRunnable implements Function<T> 
             values = ruleContext.getParameterResolver().resolve(matches, getDefinition(), ruleContext.getBindings(),
                     ruleContext.getMatchingStrategy(), ruleContext.getConverterRegistry(), ruleContext.getObjectFactory());
             // run the function
-            return (T) run(matches, values);
+            return (T) (ruleContext.getContextTracer().hasCallListeners()
+                    ? runTraced(ruleContext, matches, values)
+                    : run(matches, values));
         } catch (UnrulyException e) {
             throw e;
         } catch (Exception e) {

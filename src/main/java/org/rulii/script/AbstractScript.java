@@ -17,9 +17,11 @@
  */
 package org.rulii.script;
 
+import org.rulii.bind.ReadRecordingBindings;
 import org.rulii.context.RuleContext;
 import org.rulii.lib.spring.util.Assert;
 import org.rulii.model.UnrulyException;
+import org.rulii.trace.ContextTracer;
 
 /**
  * Base implementation of {@link Script} that stores the language name, raw source text, and
@@ -75,7 +77,16 @@ public abstract class AbstractScript<T> implements Script<T> {
      */
     @Override
     public T run(RuleContext ruleContext) throws UnrulyException {
-        return ruleContext.getScriptProcessor(getLanguageName()).evaluate(this, ruleContext);
+        ContextTracer tracer = ruleContext.getContextTracer();
+        if (!tracer.hasCallListeners()) return ruleContext.getScriptProcessor(getLanguageName()).evaluate(this, ruleContext);
+
+        // Someone records this run: evaluate over a view that notes what the script reads, and report it.
+        RuleContext reading = ruleContext.withReadRecording();
+        try {
+            return ruleContext.getScriptProcessor(getLanguageName()).evaluate(this, reading);
+        } finally {
+            tracer.fireOnScriptReads(ruleContext, this, ((ReadRecordingBindings) reading.getBindings()).getReads());
+        }
     }
 
     /**

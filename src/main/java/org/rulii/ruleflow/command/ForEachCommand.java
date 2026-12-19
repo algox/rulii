@@ -25,6 +25,7 @@ import org.rulii.model.condition.Condition;
 import org.rulii.model.function.Function;
 import org.rulii.ruleflow.RuleFlowExecutionContext;
 import org.rulii.ruleflow.info.CommandInfo;
+import org.rulii.trace.ContextTracer;
 
 import java.util.Collection;
 import java.util.UUID;
@@ -70,10 +71,17 @@ public class ForEachCommand extends ContainerCommand implements ScopeDefining {
         int index = 0;
         for (Object item : items) {
             NamedScope scope = ctx.getRuleContext().getBindings().addScope(getScopeName(index));
+            ContextTracer announced = null;
+            Exception failure = null;
 
             try {
                 ctx.getRuleContext().getBindings().bind(elementBindingName, item);
                 ctx.getRuleContext().getBindings().bind(INDEX_BINDING_NAME, index);
+                ContextTracer tracer = ctx.getRuleContext().getContextTracer();
+                if (tracer.hasCallListeners()) {
+                    tracer.fireOnIteration(ctx.getRuleContext(), ctx.getRuleFlow(), this, index, item);
+                    announced = tracer;     // the end event is owed from here, whatever happens next
+                }
 
                 for (RuleFlowCommand cmd : getBody()) {
                     cmd.execute(ctx);
@@ -81,7 +89,11 @@ public class ForEachCommand extends ContainerCommand implements ScopeDefining {
 
                 if (stopCondition != null && stopCondition.isTrue(ctx.getRuleContext())) break;
 
+            } catch (RuntimeException e) {
+                failure = e;
+                throw e;
             } finally {
+                if (announced != null) announced.fireOnIterationEnd(ctx.getRuleContext(), ctx.getRuleFlow(), this, index, failure);
                 ctx.getRuleContext().getBindings().removeScope(scope);
             }
 

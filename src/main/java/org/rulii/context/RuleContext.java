@@ -19,6 +19,7 @@ package org.rulii.context;
 
 import org.rulii.bind.Bindings;
 import org.rulii.bind.LocalBindings;
+import org.rulii.bind.ReadRecordingBindings;
 import org.rulii.bind.RuleRunBindings;
 import org.rulii.bind.ScopedBindings;
 import org.rulii.bind.match.BindingMatchingStrategy;
@@ -84,7 +85,7 @@ public class RuleContext implements Immutator<RuleContext> {
     private final MessageResolver messageResolver;
     private final MessageFormatter messageFormatter;
     private final ObjectFactory objectFactory;
-    private final Tracer tracer;
+    private final ContextTracer tracer;
     private final ConverterRegistry converterRegistry;
     private final Clock clock;
     private final ExecutorService executorService;
@@ -231,6 +232,17 @@ public class RuleContext implements Immutator<RuleContext> {
     }
 
     /**
+     * Returns the same tracer as {@link #getTracer()}, typed as the {@link ContextTracer} it always is: the one to
+     * attach a {@link org.rulii.trace.CallListener} to.
+     *
+     * @return the tracer; never null.
+     * @since 2.4
+     */
+    public ContextTracer getContextTracer() {
+        return tracer;
+    }
+
+    /**
      * Returns the converter registry used to look up type converters.
      *
      * @return the converter registry; never null.
@@ -370,6 +382,22 @@ public class RuleContext implements Immutator<RuleContext> {
      */
     public RuleContext withLocalBindings() {
         return new RuleContext(id, creationTime, new RuleRunBindings(bindings, Bindings.builder().local()), locale,
+                matchingStrategy, parameterResolver, messageResolver, messageFormatter, objectFactory, tracer,
+                converterRegistry, clock, executorService, ruleRegistry, scriptProcessors);
+    }
+
+    /**
+     * Creates the context a script is evaluated with while a {@link org.rulii.trace.CallListener} is listening:
+     * this context's id and services over a {@link ReadRecordingBindings} view of these very bindings, which
+     * behaves exactly like them and also notes the name and value of each binding read through it. Writes, binds,
+     * scopes and forks through the view go to these bindings. The reserved {@code ruleContext} and
+     * {@code bindings} still resolve to this context and these bindings.
+     *
+     * @return a context over a read-recording view of this context's bindings; never null.
+     * @since 2.4
+     */
+    public RuleContext withReadRecording() {
+        return new RuleContext(id, creationTime, new ReadRecordingBindings(bindings), locale,
                 matchingStrategy, parameterResolver, messageResolver, messageFormatter, objectFactory, tracer,
                 converterRegistry, clock, executorService, ruleRegistry, scriptProcessors);
     }
