@@ -1,0 +1,700 @@
+/*
+ * This software is licensed under the Apache 2 license, quoted below.
+ *
+ * Copyright (c) 1999-2026, Algorithmx Inc.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.rulii.trace.coverage;
+
+import org.rulii.decisiontable.DecisionRow;
+import org.rulii.decisiontable.DecisionTable;
+import org.rulii.decisiontable.HitPolicy;
+import org.rulii.decisiontable.OutputColumn;
+import org.rulii.model.AbstractRunnable;
+import org.rulii.model.Categorized;
+import org.rulii.model.ExpressionInfo;
+import org.rulii.model.Runnable;
+import org.rulii.model.condition.Condition;
+import org.rulii.model.function.Function;
+import org.rulii.registry.RuleRegistry;
+import org.rulii.rule.Rule;
+import org.rulii.rule.RuleExecutionStatus;
+import org.rulii.ruleflow.RuleFlow;
+import org.rulii.ruleflow.command.AsyncRunCommand;
+import org.rulii.ruleflow.command.ContainerCommand;
+import org.rulii.ruleflow.command.ForEachCommand;
+import org.rulii.ruleflow.command.ReturningCommand;
+import org.rulii.ruleflow.command.RuleFlowCommand;
+import org.rulii.ruleflow.command.RunCommand;
+import org.rulii.ruleflow.command.WhenCommand;
+import org.rulii.ruleflow.info.CommandInfo;
+import org.rulii.ruleset.RuleSet;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.atomic.LongAdder;
+import java.util.stream.Collectors;
+
+/**
+ * What a {@link RuleCoverage} measures, worked out once when it starts: every measured rule, rule set, decision
+ * table and rule flow with its counters, and lookups from the objects the engine's events carry to those counters
+ * (by identity, then by a name only one measured thing has). Never changed after it is built, so any thread may
+ * read it; only the counters change.
+ *
+ * @author Max Arulananthan
+ * @since 2.4
+ */
+final class Plan {
+
+    private static final int MAX_LABEL = 40;
+
+    final IdentityHashMap<Rule, RuleCounter> rules = new IdentityHashMap<>();
+    final Map<String, RuleCounter> rulesByName = new HashMap<>();
+    final List<RuleCounter> ruleOrder = new ArrayList<>();
+
+    final IdentityHashMap<RuleSet<?>, SetCounter> sets = new IdentityHashMap<>();
+    final Map<String, SetCounter> setsByName = new HashMap<>();
+    final List<SetCounter> setOrder = new ArrayList<>();
+
+    final IdentityHashMap<RuleSet<?>, TableCounter> tables = new IdentityHashMap<>();
+    final Map<String, TableCounter> tablesByName = new HashMap<>();
+    final List<TableCounter> tableOrder = new ArrayList<>();
+    final IdentityHashMap<Rule, RowCounter> rows = new IdentityHashMap<>();
+
+    final IdentityHashMap<RuleFlow<?>, FlowCounter> flows = new IdentityHashMap<>();
+    final Map<String, FlowCounter> flowsByName = new HashMap<>();
+    final List<FlowCounter> flowOrder = new ArrayList<>();
+
+    final IdentityHashMap<Object, BranchCounter> whenConditions = new IdentityHashMap<>();
+    final IdentityHashMap<Object, BranchCounter> listSources = new IdentityHashMap<>();
+
+    final IdentityHashMap<Object, Boolean> ignored = new IdentityHashMap<>();
+    final Set<String> ignoredNames = new LinkedHashSet<>();
+    final List<ExcludedItem> excluded = new ArrayList<>();
+    final List<String> warnings = new ArrayList<>();
+    final String description;
+    final boolean branches;
+
+    private final Set<String> excludeNames;
+    private final Set<String> excludeCategories;
+    private final Set<String> excludeTags;
+    private final List<RuleRegistry> registries;
+    private final IdentityHashMap<Object, Boolean> seen = new IdentityHashMap<>();
+    private final IdentityHashMap<Object, String> conditionOwners = new IdentityHashMap<>();
+
+    Plan(List<RuleRegistry> registries, List<Runnable<?>> targets, Set<String> excludeNames,
+         Set<String> excludeCategories, Set<String> excludeTags, boolean branches) {
+        super();
+        this.registries = registries;
+        this.excludeNames = excludeNames;
+        this.excludeCategories = excludeCategories;
+        this.excludeTags = excludeTags;
+        this.branches = branches;
+
+        for (RuleRegistry registry : registries) {
+            for (Rule rule : registry.getRules()) addRule(rule, null);
+            for (RuleSet<?> ruleSet : registry.getRuleSets()) add(ruleSet);
+            for (RuleFlow<?> ruleFlow : registry.getRuleFlows()) add(ruleFlow);
+        }
+        for (Runnable<?> target : targets) add(target);
+
+        labelRules();
+        uniqueNames(ruleOrder, c -> c.name, rulesByName);
+        uniqueNames(setOrder, c -> c.name, setsByName);
+        uniqueNames(tableOrder, c -> c.name, tablesByName);
+        uniqueNames(flowOrder, c -> c.name, flowsByName);
+
+        int items = ruleOrder.size() + setOrder.size() + tableOrder.size() + flowOrder.size();
+        String measured = registries.isEmpty() ? targets.size() + (targets.size() == 1 ? " target" : " targets")
+                : (registries.size() == 1 ? "RuleRegistry" : registries.size() + " RuleRegistries")
+                + (targets.isEmpty() ? "" : " + " + targets.size() + (targets.size() == 1 ? " target" : " targets"));
+        this.description = measured + " (" + items + (items == 1 ? " item" : " items") + ")";
+    }
+
+    // ------------------------------------------------------------------ lookups (any thread)
+
+    RuleCounter rule(Rule rule) {
+        RuleCounter result = rules.get(rule);
+        return result != null ? result : rulesByName.get(rule.getName());
+    }
+
+    SetCounter set(RuleSet<?> ruleSet) {
+        SetCounter result = sets.get(ruleSet);
+        return result != null || tables.containsKey(ruleSet) ? result : setsByName.get(ruleSet.getName());
+    }
+
+    TableCounter table(RuleSet<?> ruleSet) {
+        TableCounter result = tables.get(ruleSet);
+        return result != null || sets.containsKey(ruleSet) ? result : tablesByName.get(ruleSet.getName());
+    }
+
+    FlowCounter flow(RuleFlow<?> ruleFlow) {
+        FlowCounter result = flows.get(ruleFlow);
+        return result != null ? result : flowsByName.get(ruleFlow.getName());
+    }
+
+    /** Whether runs of this (an excluded thing, or one of its parts) are left out silently. */
+    boolean isIgnored(Object runnable, String name) {
+        return ignored.containsKey(runnable) || ignoredNames.contains(name);
+    }
+
+    void reset() {
+        ruleOrder.forEach(RuleCounter::reset);
+        setOrder.forEach(SetCounter::reset);
+        tableOrder.forEach(TableCounter::reset);
+        flowOrder.forEach(FlowCounter::reset);
+    }
+
+    // ------------------------------------------------------------------ building
+
+    private void add(Runnable<?> target) {
+        if (target instanceof DecisionTable table) addTable(table);
+        else if (target instanceof RuleSet<?> ruleSet) addSet(ruleSet);
+        else if (target instanceof RuleFlow<?> ruleFlow) addFlow(ruleFlow);
+        else if (target instanceof Rule rule) addRule(rule, null);
+        else throw new IllegalArgumentException("Cannot measure [" + target + "]: it is not a rule, rule set, "
+                    + "decision table or rule flow.");
+    }
+
+    private RuleCounter addRule(Rule rule, String setName) {
+        RuleCounter result = rules.get(rule);
+        if (result == null) {
+            if (exclude(rule, rule.getName(), "rule")) return null;
+            result = sameRule(rule);
+            if (result == null) {
+                result = new RuleCounter(rule);
+                ruleOrder.add(result);
+            }
+            rules.put(rule, result);
+        }
+        if (setName != null && !result.sets.contains(setName)) result.sets.add(setName);
+        return result;
+    }
+
+    /** A rule already measured that this one is another instance of: the same name, built from the same class. */
+    private RuleCounter sameRule(Rule rule) {
+        for (RuleCounter counter : ruleOrder) {
+            if (!counter.name.equals(rule.getName())) continue;
+            Class<?> ruleClass = rule.getDefinition().getRuleClass();
+            if (!rule.getDefinition().isInline() && !counter.inline && ruleClass != null
+                    && ruleClass.equals(counter.ruleClass)) return counter;
+        }
+        return null;
+    }
+
+    private void addSet(RuleSet<?> ruleSet) {
+        if (seen.put(ruleSet, Boolean.TRUE) != null) return;
+        if (exclude(ruleSet, ruleSet.getName(), "ruleSet")) {
+            if (ruleSet.getRules() != null) for (Rule rule : ruleSet.getRules()) ignored.put(rule, Boolean.TRUE);
+            return;
+        }
+        SetCounter counter = new SetCounter(ruleSet.getName());
+        if (ruleSet.getRules() != null) {
+            for (Rule rule : ruleSet.getRules()) {
+                if (counter.members.containsKey(rule)) continue;
+                if (addRule(rule, ruleSet.getName()) == null) continue;
+                MemberCounter member = new MemberCounter(rule.getName(), ruleSet.getName() + "." + rule.getName());
+                counter.members.put(rule, member);
+                counter.memberOrder.add(member);
+            }
+        }
+        uniqueNames(counter.memberOrder, m -> m.ruleName, counter.membersByName);
+        sets.put(ruleSet, counter);
+        setOrder.add(counter);
+    }
+
+    private void addTable(DecisionTable table) {
+        if (seen.put(table, Boolean.TRUE) != null) return;
+        List<Rule> rowRules = table.getRules() != null ? table.getRules() : List.of();
+        if (exclude(table, table.getName(), "decisionTable")) {
+            for (Rule rule : rowRules) ignored.put(rule, Boolean.TRUE);
+            return;
+        }
+        boolean hasDefault = table.getHitPolicy() != HitPolicy.COLLECT
+                && table.getOutputs().stream().anyMatch(OutputColumn::hasDefault);
+        TableCounter counter = new TableCounter(table.getName(), hasDefault);
+        List<DecisionRow> tableRows = table.getRows();
+        for (int i = 0; i < tableRows.size(); i++) {
+            DecisionRow row = tableRows.get(i);
+            RowCounter rowCounter = new RowCounter(row);
+            counter.rows.add(rowCounter);
+            if (i < rowRules.size()) rows.put(rowRules.get(i), rowCounter);
+        }
+        tables.put(table, counter);
+        tableOrder.add(counter);
+    }
+
+    private void addFlow(RuleFlow<?> ruleFlow) {
+        if (seen.put(ruleFlow, Boolean.TRUE) != null) return;
+        if (exclude(ruleFlow, ruleFlow.getName(), "ruleFlow")) return;
+        FlowCounter counter = new FlowCounter(ruleFlow.getName());
+        flows.put(ruleFlow, counter);
+        flowOrder.add(counter);
+
+        List<RuleFlowCommand> commands = ruleFlow.getCommands() != null ? ruleFlow.getCommands() : List.of();
+        for (int i = 0; i < commands.size(); i++) {
+            RuleFlowCommand command = commands.get(i);
+            if (!(command instanceof ReturningCommand)) {
+                StepCounter step = new StepCounter(String.valueOf(i + 1), label(command));
+                counter.steps.put(command, step);
+                counter.stepOrder.add(step);
+            }
+        }
+        walk(counter, commands, "");
+    }
+
+    /** The flow's when and for-each steps at any depth, and what its steps run. */
+    private void walk(FlowCounter flow, List<RuleFlowCommand> commands, String prefix) {
+        if (commands == null) return;
+        for (int i = 0; i < commands.size(); i++) {
+            RuleFlowCommand command = commands.get(i);
+            String path = prefix + (i + 1);
+
+            if (command instanceof WhenCommand when) {
+                flow.branches.add(branch(flow, path, label(command), BranchItem.Kind.WHEN, when.getCondition(),
+                        whenConditions));
+            } else if (command instanceof ForEachCommand forEach) {
+                flow.branches.add(branch(flow, path, label(command), BranchItem.Kind.FOR_EACH, forEach.getListSource(),
+                        listSources));
+            } else if (command instanceof RunCommand run) {
+                runTarget(flow, path, run.getRunnable(), run.getNameInRegistry());
+            } else if (command instanceof AsyncRunCommand run) {
+                runTarget(flow, path, run.getRunnable(), run.getNameInRegistry());
+            }
+
+            if (command instanceof WhenCommand when) {
+                walk(flow, when.getBody(), path + ".then.");
+                walk(flow, when.getOtherwiseBody(), path + ".else.");
+            } else if (command instanceof ContainerCommand container) {
+                walk(flow, container.getBody(), path + ".body.");
+            }
+        }
+    }
+
+    private BranchCounter branch(FlowCounter flow, String path, String label, BranchItem.Kind kind, Object source,
+                                 IdentityHashMap<Object, BranchCounter> lookup) {
+        String where = "RuleFlow [" + flow.name + "] step [" + path + " " + label + "]";
+        if (!branches) return new BranchCounter(path, label, kind, false, "branches off");
+        if (!(source instanceof AbstractRunnable)) {
+            String note = kind == BranchItem.Kind.WHEN
+                    ? "its condition is combined with and/or/not, so the way it went is not seen"
+                    : "its list source does not report its calls, so the way it went is not seen";
+            warnings.add(where + ": " + note + ".");
+            return new BranchCounter(path, label, kind, false, note);
+        }
+        String other = conditionOwners.putIfAbsent(source, where);
+        if (other != null) {
+            BranchCounter first = lookup.remove(source);
+            if (first != null) first.unmeasure("shares its " + (kind == BranchItem.Kind.WHEN ? "condition" : "list source")
+                    + " with another step");
+            String note = "shares its " + (kind == BranchItem.Kind.WHEN ? "condition" : "list source") + " with " + other;
+            warnings.add(where + ": " + note + ", so neither is measured.");
+            return new BranchCounter(path, label, kind, false, note);
+        }
+        BranchCounter result = new BranchCounter(path, label, kind, true, null);
+        lookup.put(source, result);
+        return result;
+    }
+
+    private void runTarget(FlowCounter flow, String path, Runnable<?> runnable, String nameInRegistry) {
+        if (runnable != null) {
+            if (runnable instanceof Rule || runnable instanceof RuleSet<?> || runnable instanceof RuleFlow<?>) add(runnable);
+            return;
+        }
+        if (nameInRegistry == null) return;
+        for (RuleRegistry registry : registries) {
+            Runnable<?> found = registry.get(nameInRegistry);
+            if (found instanceof Rule || found instanceof RuleSet<?> || found instanceof RuleFlow<?>) {
+                add(found);
+                return;
+            }
+        }
+        warnings.add("RuleFlow [" + flow.name + "] step [" + path + "] runs [" + nameInRegistry + "] by name; "
+                + "measure its RuleRegistry to include it.");
+    }
+
+    private boolean exclude(Object runnable, String name, String kind) {
+        String reason = null;
+        if (excludeNames.contains(name)) {
+            reason = "name";
+        } else if (runnable instanceof Runnable<?> target) {
+            Categorized categorized = RuleRegistry.categorized(target);
+            if (categorized != null) {
+                String category = categorized.getCategory();
+                if (category != null) {
+                    for (String wanted : excludeCategories) {
+                        if (category.equals(wanted) || category.startsWith(wanted + "/")) {
+                            reason = "category " + wanted;
+                            break;
+                        }
+                    }
+                }
+                if (reason == null) {
+                    for (String tag : categorized.getTags()) {
+                        if (excludeTags.contains(tag)) {
+                            reason = "tag " + tag;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        if (reason == null) return false;
+        if (ignored.put(runnable, Boolean.TRUE) == null) excluded.add(new ExcludedItem(name, kind, reason));
+        ignoredNames.add(name);
+        return true;
+    }
+
+    /** {@code Set.rule} for a rule of exactly one measured set; else its name. Two rules sharing a name are warned of. */
+    private void labelRules() {
+        Map<String, List<RuleCounter>> byName = ruleOrder.stream()
+                .collect(Collectors.groupingBy(c -> c.name, LinkedHashMap::new, Collectors.toList()));
+        for (List<RuleCounter> same : byName.values()) {
+            for (RuleCounter counter : same) {
+                counter.label = counter.sets.size() == 1 ? counter.sets.get(0) + "." + counter.name : counter.name;
+            }
+            if (same.size() < 2) continue;
+            Set<String> labels = new LinkedHashSet<>();
+            for (RuleCounter counter : same) {
+                String label = counter.label;
+                for (int n = 2; !labels.add(label); n++) label = counter.label + "#" + n;
+                counter.label = label;
+            }
+            warnings.add("Different rules are named [" + same.get(0).name + "]; they are reported apart as "
+                    + same.stream().map(c -> c.label).collect(Collectors.joining(", ")) + ".");
+        }
+    }
+
+    private static <T> void uniqueNames(List<T> counters, java.util.function.Function<T, String> name,
+                                        Map<String, T> byName) {
+        Map<String, Integer> counts = new HashMap<>();
+        for (T counter : counters) counts.merge(name.apply(counter), 1, Integer::sum);
+        for (T counter : counters) if (counts.get(name.apply(counter)) == 1) byName.put(name.apply(counter), counter);
+    }
+
+    // ------------------------------------------------------------------ labels
+
+    static String label(RuleFlowCommand command) {
+        CommandInfo info;
+        try {
+            info = command.getInfo();
+        } catch (RuntimeException e) {
+            return command.getClass().getSimpleName();
+        }
+        if (command instanceof WhenCommand when) return "when(" + expression(when.getCondition()) + ")";
+        if (command instanceof ForEachCommand forEach) return "forEach(" + expression(forEach.getListSource()) + ")";
+        if (info instanceof CommandInfo.Run run) return "run " + target(run.target());
+        if (info instanceof CommandInfo.AsyncRun run) return "asyncRun " + target(run.target());
+        if (info instanceof CommandInfo.Apply apply) return "apply" + (apply.as() != null ? " " + apply.as() : "");
+        if (info instanceof CommandInfo.Execute) return "execute";
+        if (info instanceof CommandInfo.Await await) return "await " + String.join(", ", await.names());
+        if (info instanceof CommandInfo.Bind bind) return "bind " + (bind.label() != null ? bind.label()
+                : bind.names().stream().map(CommandInfo.BoundName::name).collect(Collectors.joining(", ")));
+        if (info instanceof CommandInfo.Scope scope) return "scope " + scope.name();
+        if (info instanceof CommandInfo.Exit) return "exit";
+        if (info instanceof CommandInfo.Custom custom) {
+            String className = custom.className();
+            return className.substring(className.lastIndexOf('.') + 1);
+        }
+        return command.getClass().getSimpleName();
+    }
+
+    private static String target(CommandInfo.Target target) {
+        if (target instanceof CommandInfo.Target.Instance instance) return instance.runnable().getName();
+        if (target instanceof CommandInfo.Target.ByName byName) return byName.name();
+        if (target instanceof CommandInfo.Target.ByClass byClass) return byClass.type().getSimpleName();
+        return "?";
+    }
+
+    /** A condition or function in a few words: its script, its name when it was given one, or its parameters. */
+    static String expression(Object runnable) {
+        String result = null;
+        if (runnable instanceof Condition condition) {
+            ExpressionInfo info = condition.getExpression();
+            if (info != null && info.kind() == ExpressionInfo.Kind.SCRIPT) result = info.sourceText();
+        } else if (runnable instanceof Function<?> function) {
+            ExpressionInfo info = function.getExpression();
+            if (info != null && info.kind() == ExpressionInfo.Kind.SCRIPT) result = info.sourceText();
+        }
+        if (result == null && runnable instanceof AbstractRunnable abstractRunnable) {
+            String name = abstractRunnable.getName();
+            String method = abstractRunnable.getDefinition().getMethod() != null
+                    ? abstractRunnable.getDefinition().getMethod().getName() : null;
+            // A lambda takes its interface method's name (apply, test ...): that says nothing, its parameters do.
+            if (name != null && !name.equals(method) && !name.equals("condition") && !name.equals("function")) result = name;
+            else result = abstractRunnable.getDefinition().getParameterDefinitions().stream()
+                    .map(p -> p.getName()).collect(Collectors.joining(", "));
+        }
+        if (result == null && runnable instanceof Condition condition) result = condition.getDescription();
+        if (result == null) result = "?";
+        result = result.strip().replaceAll("\\s+", " ");
+        return result.length() > MAX_LABEL ? result.substring(0, MAX_LABEL - 3) + "..." : result;
+    }
+
+    // ------------------------------------------------------------------ counters
+
+    static final class RuleCounter {
+        final String name;
+        final boolean inline;
+        final Class<?> ruleClass;
+        final boolean hasThen;
+        final boolean hasOtherwise;
+        final List<String> sets = new ArrayList<>();
+        String label;
+        final LongAdder runs = new LongAdder();
+        final LongAdder passed = new LongAdder();
+        final LongAdder failed = new LongAdder();
+        final LongAdder skipped = new LongAdder();
+        final LongAdder errors = new LongAdder();
+
+        RuleCounter(Rule rule) {
+            super();
+            this.name = rule.getName();
+            this.inline = rule.getDefinition().isInline();
+            this.ruleClass = rule.getDefinition().getRuleClass();
+            this.hasThen = rule.getActions() != null && !rule.getActions().isEmpty();
+            this.hasOtherwise = rule.getOtherwiseAction() != null;
+            this.label = name;
+        }
+
+        void count(RuleExecutionStatus status) {
+            runs.increment();
+            Plan.count(status, passed, failed, skipped, errors);
+        }
+
+        void reset() {
+            runs.reset();
+            passed.reset();
+            failed.reset();
+            skipped.reset();
+            errors.reset();
+        }
+
+        RuleItem item() {
+            return new RuleItem(name, label, sets, runs.sum(), passed.sum(), failed.sum(), skipped.sum(), errors.sum(),
+                    hasThen, hasOtherwise);
+        }
+    }
+
+    static final class MemberCounter {
+        final String ruleName;
+        final String label;
+        final LongAdder runs = new LongAdder();
+        final LongAdder passed = new LongAdder();
+        final LongAdder failed = new LongAdder();
+        final LongAdder skipped = new LongAdder();
+        final LongAdder errors = new LongAdder();
+
+        MemberCounter(String ruleName, String label) {
+            super();
+            this.ruleName = ruleName;
+            this.label = label;
+        }
+
+        void count(RuleExecutionStatus status) {
+            runs.increment();
+            Plan.count(status, passed, failed, skipped, errors);
+        }
+
+        void reset() {
+            runs.reset();
+            passed.reset();
+            failed.reset();
+            skipped.reset();
+            errors.reset();
+        }
+
+        MemberItem item() {
+            return new MemberItem(ruleName, label, runs.sum(), passed.sum(), failed.sum(), skipped.sum(), errors.sum());
+        }
+    }
+
+    static final class SetCounter {
+        final String name;
+        final IdentityHashMap<Rule, MemberCounter> members = new IdentityHashMap<>();
+        final Map<String, MemberCounter> membersByName = new HashMap<>();
+        final List<MemberCounter> memberOrder = new ArrayList<>();
+        final LongAdder runs = new LongAdder();
+        final LongAdder stoppedEarly = new LongAdder();
+        final LongAdder skipped = new LongAdder();
+        final LongAdder errors = new LongAdder();
+
+        SetCounter(String name) {
+            super();
+            this.name = name;
+        }
+
+        MemberCounter member(Rule rule) {
+            MemberCounter result = members.get(rule);
+            return result != null ? result : membersByName.get(rule.getName());
+        }
+
+        void reset() {
+            runs.reset();
+            stoppedEarly.reset();
+            skipped.reset();
+            errors.reset();
+            memberOrder.forEach(MemberCounter::reset);
+        }
+
+        RuleSetItem item() {
+            return new RuleSetItem(name, runs.sum(), stoppedEarly.sum(), skipped.sum(), errors.sum(),
+                    memberOrder.stream().map(MemberCounter::item).toList());
+        }
+    }
+
+    static final class RowCounter {
+        final DecisionRow row;
+        final LongAdder matched = new LongAdder();
+
+        RowCounter(DecisionRow row) {
+            super();
+            this.row = row;
+        }
+
+        RowItem item() {
+            return new RowItem(row.getNumber(), row.getId(), row.getRuleName(),
+                    row.getId() != null ? row.getId() : "row" + row.getNumber(), matched.sum());
+        }
+    }
+
+    static final class TableCounter {
+        final String name;
+        final boolean hasDefault;
+        final List<RowCounter> rows = new ArrayList<>();
+        final LongAdder runs = new LongAdder();
+        final LongAdder skipped = new LongAdder();
+        final LongAdder errors = new LongAdder();
+        final LongAdder noMatch = new LongAdder();
+        final LongAdder defaultUsed = new LongAdder();
+
+        TableCounter(String name, boolean hasDefault) {
+            super();
+            this.name = name;
+            this.hasDefault = hasDefault;
+        }
+
+        void reset() {
+            runs.reset();
+            skipped.reset();
+            errors.reset();
+            noMatch.reset();
+            defaultUsed.reset();
+            rows.forEach(r -> r.matched.reset());
+        }
+
+        TableItem item() {
+            return new TableItem(name, runs.sum(), skipped.sum(), errors.sum(), noMatch.sum(), defaultUsed.sum(),
+                    hasDefault, rows.stream().map(RowCounter::item).toList());
+        }
+    }
+
+    static final class StepCounter {
+        final String path;
+        final String label;
+        final LongAdder reached = new LongAdder();
+
+        StepCounter(String path, String label) {
+            super();
+            this.path = path;
+            this.label = label;
+        }
+
+        StepItem item() {
+            return new StepItem(path, label, reached.sum());
+        }
+    }
+
+    static final class BranchCounter {
+        final String path;
+        final String label;
+        final BranchItem.Kind kind;
+        boolean measured;
+        String note;
+        final LongAdder taken = new LongAdder();
+        final LongAdder notTaken = new LongAdder();
+
+        BranchCounter(String path, String label, BranchItem.Kind kind, boolean measured, String note) {
+            super();
+            this.path = path;
+            this.label = label;
+            this.kind = kind;
+            this.measured = measured;
+            this.note = note;
+        }
+
+        void unmeasure(String why) {
+            measured = false;
+            note = why;
+        }
+
+        void reset() {
+            taken.reset();
+            notTaken.reset();
+        }
+
+        BranchItem item() {
+            return measured
+                    ? new BranchItem(path, label, kind, true, null, taken.sum(), notTaken.sum())
+                    : new BranchItem(path, label, kind, false, note, 0, 0);
+        }
+    }
+
+    static final class FlowCounter {
+        final String name;
+        final IdentityHashMap<RuleFlowCommand, StepCounter> steps = new IdentityHashMap<>();
+        final List<StepCounter> stepOrder = new ArrayList<>();
+        final List<BranchCounter> branches = new ArrayList<>();
+        final LongAdder runs = new LongAdder();
+        final LongAdder errors = new LongAdder();
+        final LongAdder earlyExits = new LongAdder();
+        final LongAdder handledInStep = new LongAdder();
+        final LongAdder handledByFlow = new LongAdder();
+
+        FlowCounter(String name) {
+            super();
+            this.name = name;
+        }
+
+        void reset() {
+            runs.reset();
+            errors.reset();
+            earlyExits.reset();
+            handledInStep.reset();
+            handledByFlow.reset();
+            stepOrder.forEach(s -> s.reached.reset());
+            branches.forEach(BranchCounter::reset);
+        }
+
+        FlowItem item() {
+            return new FlowItem(name, runs.sum(), errors.sum(), earlyExits.sum(), handledInStep.sum(),
+                    handledByFlow.sum(), stepOrder.stream().map(StepCounter::item).toList(),
+                    branches.stream().map(BranchCounter::item).toList());
+        }
+    }
+
+    private static void count(RuleExecutionStatus status, LongAdder passed, LongAdder failed, LongAdder skipped,
+                              LongAdder errors) {
+        if (status == RuleExecutionStatus.PASS) passed.increment();
+        else if (status == RuleExecutionStatus.FAIL) failed.increment();
+        else if (status == RuleExecutionStatus.SKIPPED) skipped.increment();
+        else errors.increment();
+    }
+}
