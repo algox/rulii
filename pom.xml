@@ -223,6 +223,9 @@
                 <configuration>
                     <excludes>
                         <exclude>org/rulii/lib/**</exclude>
+                        <!-- Test classes are never in the report; instrumenting them only fails on
+                             ValidationRuleTests, whose $deserializeLambda$ JaCoCo's probes push past 64 KB. -->
+                        <exclude>org/rulii/tests/**</exclude>
                     </excludes>
                 </configuration>
                 <executions>
