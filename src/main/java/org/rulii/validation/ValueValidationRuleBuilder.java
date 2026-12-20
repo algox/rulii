@@ -25,6 +25,7 @@ import org.rulii.rule.Rule;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -106,6 +107,19 @@ public abstract class ValueValidationRuleBuilder<T extends ValueValidationRuleBu
     @SuppressWarnings("unchecked")
     public T tags(String... tags) {
         if (tags != null) this.tags.addAll(Arrays.asList(tags));
+        return (T) this;
+    }
+
+    /**
+     * Tags saying what the rule is about, added to any given before.
+     *
+     * @param tags the tags; may be null.
+     * @return this builder.
+     * @since 2.4
+     */
+    @SuppressWarnings("unchecked")
+    public T tags(Collection<String> tags) {
+        if (tags != null) this.tags.addAll(tags);
         return (T) this;
     }
 

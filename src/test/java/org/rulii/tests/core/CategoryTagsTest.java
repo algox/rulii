@@ -135,6 +135,17 @@ public class CategoryTagsTest {
     }
 
     @Test
+    public void valueValidationRuleTagsFromACollection() {
+        Rule rule = NotNullValidationRule.builder(binding("fieldA"))
+                .tags("required")
+                .tags(List.of("kyc", "eu"))
+                .tags(Arrays.asList("kyc", null, " "))
+                .tags((java.util.Collection<String>) null)
+                .build();
+        Assertions.assertEquals(List.of("required", "kyc", "eu"), rule.getDefinition().getTags());
+    }
+
+    @Test
     public void ruleSetAndRuleFlow() {
         RuleSet<?> ruleSet = RuleSet.builder().with("pricingRules").category("Pricing").tags("pricing", "pricing", "catalogue").build();
         Assertions.assertEquals("Pricing", ruleSet.getDefinition().getCategory());

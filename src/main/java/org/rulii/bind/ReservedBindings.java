@@ -34,8 +34,27 @@ public enum ReservedBindings {
     RULE_CONTEXT("ruleContext"),
     BINDINGS("bindings"),
     LOCAL_BINDINGS("localBindings"),
+    /**
+     * Never bound by the engine: a {@code rule} parameter gets no value from it. Still reserved, so a binding
+     * cannot take the name, until it is removed.
+     *
+     * @deprecated never bound; to be removed in 3.0, which frees the name.
+     */
+    @Deprecated(since = "2.4", forRemoval = true)
     RULE("rule"),
+    /**
+     * Never bound by the engine. Still reserved, so a binding cannot take the name, until it is removed.
+     *
+     * @deprecated never bound; to be removed in 3.0, which frees the name.
+     */
+    @Deprecated(since = "2.4", forRemoval = true)
     BINDING_NAME("bindingName"),
+    /**
+     * Never bound by the engine. Still reserved, so a binding cannot take the name, until it is removed.
+     *
+     * @deprecated never bound; to be removed in 3.0, which frees the name.
+     */
+    @Deprecated(since = "2.4", forRemoval = true)
     PARENT_BINDING_NAME("parentBindingName"),
     RULE_SET("ruleSet"),
     RULE_SET_STATUS("ruleSetStatus"),

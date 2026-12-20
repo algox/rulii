@@ -131,6 +131,16 @@ public class BindingsCoverageTest {
         Assertions.assertTrue(ReservedBindings.RULE_CONTEXT.toString().contains("ruleContext"));
     }
 
+    @Test
+    public void theNamesDeprecatedIn24StayReservedUntilRemoved() {
+        // rule, bindingName and parentBindingName are never bound (deprecated forRemoval in 2.4); until 3.0
+        // removes them a binding still cannot take the names.
+        for (String name : new String[] {"rule", "bindingName", "parentBindingName"}) {
+            Assertions.assertTrue(ReservedBindings.isReserved(name), name);
+            Assertions.assertThrows(ReservedBindingNameException.class, () -> Bindings.builder().standard().bind(name, 1), name);
+        }
+    }
+
     // =========================================================================
     // Bindings interface defaults
     // =========================================================================

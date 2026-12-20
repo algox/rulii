@@ -125,6 +125,47 @@ public class ScriptActionTest {
         });
     }
 
+    // -----------------------------------------------------------------------
+    // Increment, decrement and compound assignment of a binding are refused
+    // -----------------------------------------------------------------------
+
+    private Integer runOnX(String script) {
+        Bindings bindings = Bindings.builder().standard();
+        bindings.bind("x", 10);
+        RuleContext ctx = contextWith(bindings);
+        Action.builder().build(Script.builder().build(JaninoScriptProcessorFactory.LANGUAGE_NAME, script)).run(ctx);
+        return ctx.getBindings().getValue("x", Integer.class);
+    }
+
+    private String refusal(String script) {
+        return Assertions.assertThrows(BuildScriptException.class, () -> runOnX(script), script).getMessage();
+    }
+
+    @Test
+    public void testIncrementAndDecrementOfABindingAreRefusedWithTheFix() {
+        Assertions.assertEquals("Cannot use ctx.x++ on a binding: write ctx.x = ctx.x + 1 instead.", refusal("ctx.x++;"));
+        Assertions.assertEquals("Cannot use ++ctx.x on a binding: write ctx.x = ctx.x + 1 instead.", refusal("++ctx.x;"));
+        Assertions.assertEquals("Cannot use ctx.x-- on a binding: write ctx.x = ctx.x - 1 instead.", refusal("ctx.x--;"));
+        Assertions.assertEquals("Cannot use --ctx.x on a binding: write ctx.x = ctx.x - 1 instead.", refusal("--ctx.x;"));
+    }
+
+    @Test
+    public void testCompoundAssignmentOfABindingIsRefused() {
+        // Used to run as a plain assignment: ctx.x += 5 set x to 5.
+        Assertions.assertEquals("Cannot use ctx.x += on a binding: write ctx.x = ctx.x + (...) instead.", refusal("ctx.x += 5;"));
+        for (String op : new String[] {"-=", "*=", "/=", "%=", "<<=", ">>=", "&=", "|=", "^="}) {
+            Assertions.assertTrue(refusal("ctx.x " + op + " 2;").startsWith("Cannot use ctx.x " + op + " on a binding"), op);
+        }
+    }
+
+    @Test
+    public void testPlainAssignmentsAndLocalsStillWork() {
+        Assertions.assertEquals(11, runOnX("ctx.x = ctx.x + 1;"));
+        Assertions.assertEquals(7, runOnX("ctx.x = 7;"));
+        Assertions.assertEquals(13, runOnX("int y = ctx.x; y += 2; y++; ctx.x = y;"));
+        Assertions.assertEquals(10, runOnX("int x = 1; x++; x += 3;"));
+    }
+
     @Test
     public void testActionNullScriptThrows() {
         Assertions.assertThrows(Exception.class, () -> Action.builder().build((Script<?>) null));

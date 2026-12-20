@@ -39,8 +39,9 @@ import java.lang.reflect.*;
  *       The cast uses the wrapper class of the binding's raw type so that Janino can
  *       resolve overloaded operators (e.g. {@code >=} on {@code Integer}).</li>
  *   <li><b>Write</b> — {@code ctx.foo = expr} → {@code ctx.setValueOrBind("foo", expr)}</li>
- *   <li><b>Increment / decrement</b> — {@code ctx.foo++} / {@code ctx.foo--} → throws
- *       {@link UnrulyException}; use {@code ctx.setValueOrBind} explicitly instead.</li>
+ *   <li><b>Increment / decrement and compound assignment</b> — {@code ctx.foo++}, {@code --ctx.foo},
+ *       {@code ctx.foo += expr} and the other compound operators → throws {@link UnrulyException} at
+ *       compile time; write {@code ctx.foo = ctx.foo + 1} (or {@code + expr}) instead.</li>
  * </ol>
  *
  * <p>In addition, any local variable declaration that shadows the bindings parameter name
@@ -105,12 +106,13 @@ public class ASTMutator extends DeepCopier {
     }
 
     /**
-     * Intercepts rvalue nodes to rewrite binding reads, writes, and forbidden increments.
+     * Intercepts rvalue nodes to rewrite binding reads and writes, and to refuse increments and
+     * compound assignments.
      *
      * <ul>
      *   <li>{@code ctx.foo} → {@code ((WrapperType) ctx.getValue("foo"))}</li>
      *   <li>{@code ctx.foo = expr} → {@code ctx.setValueOrBind("foo", expr)}</li>
-     *   <li>{@code ctx.foo++} / {@code ctx.foo--} → {@link UnrulyException}</li>
+     *   <li>{@code ctx.foo++}, {@code --ctx.foo}, {@code ctx.foo += expr} ... → {@link UnrulyException}</li>
      * </ul>
      */
     @Override
@@ -123,6 +125,13 @@ public class ASTMutator extends DeepCopier {
         if (subject instanceof Java.Assignment fa) {
             if (fa.lhs instanceof Java.AmbiguousName an) {
                 if (getBindingsName().equals(an.identifiers[0]) && an.n == 2) {
+                    // A compound assignment (ctx.x += 5) used to become a plain one (ctx.x = 5): refuse it.
+                    if (!"=".equals(fa.operator)) {
+                        String name = getBindingsName() + "." + an.identifiers[1];
+                        String op = fa.operator.substring(0, fa.operator.length() - 1);
+                        throw new UnrulyException("Cannot use " + name + " " + fa.operator + " on a binding: write "
+                                + name + " = " + name + " " + op + " (...) instead.");
+                    }
                     return translateAssignment(fa, an, super.copyRvalue(fa.rhs));
                 }
             }
@@ -131,7 +140,10 @@ public class ASTMutator extends DeepCopier {
         if (subject instanceof Java.Crement crement) {
             if (crement.operand instanceof Java.AmbiguousName an) {
                 if (getBindingsName().equals(an.identifiers[0]) && an.n == 2) {
-                    throw new UnrulyException("Cannot increment/decrement a binding. Use ctx.setValue() instead.");
+                    String name = getBindingsName() + "." + an.identifiers[1];
+                    throw new UnrulyException("Cannot use " + (crement.pre ? crement.operator + name : name + crement.operator)
+                            + " on a binding: write " + name + " = " + name
+                            + ("++".equals(crement.operator) ? " + 1" : " - 1") + " instead.");
                 }
             }
         }
