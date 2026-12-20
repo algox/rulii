@@ -104,7 +104,10 @@ public class RuleSetBuilder {
     }
 
     /**
-     * Constructs a RuleSetBuilder with the provided RuleSet, initializing the builder with the information from the given rules.
+     * Constructs a RuleSetBuilder with the provided RuleSet, initializing the builder with the information from the given rules:
+     * name, description, category, tags, input parameters, hooks, result extractor and type, error handler and rules.
+     * The source is where the copy is built. A validating rule set's copy still validates (its finalizer carries the
+     * check) but its definition does not report {@code validating}.
      *
      * @param rules the RuleSet containing rules to be used for initialization. Must not be null.
      */
@@ -113,6 +116,8 @@ public class RuleSetBuilder {
         Assert.notNull(rules, "rules cannot be null.");
         name(rules.getName());
         description(rules.getDescription());
+        category(rules.getDefinition().getCategory());
+        tags(rules.getDefinition().getTags());
         this.inputParameters.addAll(rules.getInputParameters());
         if (rules.getPreCondition() != null) preCondition(rules.getPreCondition());
         if (rules.getStopCondition() != null) stopCondition(rules.getStopCondition());

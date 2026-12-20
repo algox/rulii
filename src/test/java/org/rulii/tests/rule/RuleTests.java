@@ -31,6 +31,7 @@ import org.rulii.util.TypeReference;
 import org.rulii.validation.RuleViolation;
 import org.rulii.validation.RuleViolations;
 
+import java.lang.reflect.Proxy;
 import java.time.LocalDate;
 import java.time.Month;
 import java.util.ArrayList;
@@ -564,6 +565,49 @@ public class RuleTests {
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
                 () -> new DefaultRuleExecutionStrategy().run(null, context));
         assertEquals("rule cannot be null.", e.getMessage());
+    }
+
+    @Test
+    public void textIsNotARuleObject() {
+        // A String has no rule annotations: it used to build an empty rule named "String" that always passed.
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> Rule.builder().with("CheckAge"));
+        assertEquals("Rule.builder().with(...) takes a rule class or a rule object; [java.lang.String] is a JDK class."
+                + " To name a lambda rule use Rule.builder().name(\"CheckAge\").", e.getMessage());
+        assertThrows(IllegalArgumentException.class, () -> Rule.builder().build("CheckAge"));
+    }
+
+    @Test
+    public void jdkClassesAreNotRuleClasses() {
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> Rule.builder().build(42));
+        assertEquals("Rule.builder().with(...) takes a rule class or a rule object; [java.lang.Integer] is a JDK class.",
+                e.getMessage());
+        assertThrows(IllegalArgumentException.class, () -> Rule.builder().with(String.class));
+        assertThrows(IllegalArgumentException.class, () -> Rule.builder().build(String.class));
+        assertThrows(IllegalArgumentException.class, () -> Rule.builder().with(new ArrayList<>()));
+        assertThrows(IllegalArgumentException.class, () -> Rule.builder().with(new String[] {"x"}));
+    }
+
+    @Test
+    public void aProxyOfAnApplicationInterfaceIsNotAJdkClass() {
+        // A JDK dynamic proxy is defined by the application's class loader (in a jdk.proxyN package), so it still builds.
+        ProxiedRule target = (ProxiedRule) Proxy.newProxyInstance(getClass().getClassLoader(),
+                new Class<?>[] {ProxiedRule.class}, (proxy, method, args) -> switch (method.getName()) {
+                    case "toString" -> "ProxiedRule";
+                    case "hashCode" -> System.identityHashCode(proxy);
+                    case "equals" -> proxy == args[0];
+                    default -> null;
+                });
+        assertNotNull(target.getClass().getClassLoader());
+        Rule rule = assertDoesNotThrow(() -> Rule.builder().build(target));
+        assertNotNull(rule);
+    }
+
+    /**
+     * An application interface for the proxy test.
+     */
+    public interface ProxiedRule {
+        void check();
     }
 }
 

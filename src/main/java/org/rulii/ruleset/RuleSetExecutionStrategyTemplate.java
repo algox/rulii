@@ -25,6 +25,7 @@ import org.rulii.context.RuleContext;
 import org.rulii.lib.apache.commons.logging.Log;
 import org.rulii.lib.apache.commons.logging.LogFactory;
 import org.rulii.lib.spring.util.Assert;
+import org.rulii.lib.spring.util.ClassUtils;
 import org.rulii.model.InputParameter;
 import org.rulii.model.UnrulyException;
 import org.rulii.trace.ContextTracer;
@@ -88,8 +89,11 @@ public abstract class RuleSetExecutionStrategyTemplate<T> implements RuleSetExec
     protected void checkInputParameter(InputParameter<?> parameter, RuleSet<?> ruleSet, RuleContext ruleContext) {
         Binding<?> binding = ruleContext.getBindings().getBinding(parameter.name());
 
-        // check the required param
-        if (parameter.required() && (binding == null || (binding.getValue() != null && !binding.isAssignable(parameter.type()))))
+        // check the required param: the binding's declared type, or failing that its value (a binding
+        // loaded from a Map is declared Object, whatever it holds)
+        if (parameter.required() && (binding == null || (binding.getValue() != null
+                && !binding.isAssignable(parameter.type())
+                && !ClassUtils.isAssignableValue(parameter.type(), binding.getValue()))))
             throw new UnrulyException("RuleSet [" + ruleSet.getName() + "] requires input parameter ["
                     + parameter.name() + "] type [" + parameter.type() + "]");
     }

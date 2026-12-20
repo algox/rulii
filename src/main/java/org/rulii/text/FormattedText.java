@@ -98,12 +98,15 @@ public class FormattedText {
     public String replaceWithIndex(ParameterInfo...parameters) {
 
         if (placeholders == null || placeholders.isEmpty()) return template;
-        if (parameters == null || parameters.length == 0) return template;
 
+        // With no parameters every placeholder is "not found", as one without a match is when there are some:
+        // returning the template untouched left "${name}" for MessageFormat, which fails on "{name}".
         Map<String, ParameterInfo> matchMap = new HashMap<>();
 
-        for (ParameterInfo parameter : parameters) {
-            matchMap.put(parameter.getName(), parameter);
+        if (parameters != null) {
+            for (ParameterInfo parameter : parameters) {
+                matchMap.put(parameter.getName(), parameter);
+            }
         }
 
         StringBuilder result = new StringBuilder();

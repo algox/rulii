@@ -47,6 +47,7 @@ public final class RuleBuilder {
      * @param <T> the type of the rule class
      * @param ruleClass the class object representing the rule
      * @return a ClassBasedRuleBuilder instance for further rule building
+     * @throws IllegalArgumentException when the rule class is a JDK class (it can carry no rule annotations)
      */
     public <T> ClassBasedRuleBuilder<T> with(Class<T> ruleClass) {
         Assert.notNull(ruleClass, "ruleClass cannot be null.");
@@ -65,17 +66,30 @@ public final class RuleBuilder {
         return with(ruleClass).build();
     }
 
+    /**
+     * Sets the rule object (an instance of a rule class) for building a rule.
+     * An instance of a JDK class (a String, a number, a collection...) is refused: it can carry no rule
+     * annotations. To name a lambda rule use {@link #name(String)}.
+     *
+     * @param <T> the type of the rule object
+     * @param ruleTarget the rule object
+     * @return a ClassBasedRuleBuilder instance for further rule building
+     * @throws IllegalArgumentException when the rule object is an instance of a JDK class
+     */
     @SuppressWarnings("unchecked")
     public <T> ClassBasedRuleBuilder<T> with(T ruleTarget) {
         Assert.notNull(ruleTarget, "ruleTargetCannot be null");
+        checkRuleClass(ruleTarget.getClass(), ruleTarget);
         return ClassBasedRuleBuilder.with((Class<T>) ruleTarget.getClass(), ruleTarget);
     }
 
     /**
      * Builds a Rule object based on the specified ruleTarget object.
+     * An instance of a JDK class is refused, as in {@link #with(Object)}.
      *
      * @param ruleTarget the object to build the Rule from
      * @return the built Rule object
+     * @throws IllegalArgumentException when the rule object is an instance of a JDK class
      */
     public <T> Rule build(T ruleTarget) {
         return with(ruleTarget).build();
@@ -88,11 +102,31 @@ public final class RuleBuilder {
      * @param ruleClass the class object representing the rule
      * @param objectFactory the object factory used to create rules
      * @return a ClassBasedRuleBuilder instance for further rule building
+     * @throws IllegalArgumentException when the rule class is a JDK class (it can carry no rule annotations)
      */
     public <T> ClassBasedRuleBuilder<T> with(Class<T> ruleClass, ObjectFactory objectFactory) {
         Assert.notNull(ruleClass, "ruleClass cannot be null.");
         Assert.notNull(objectFactory, "objectFactory cannot be null.");
+        checkRuleClass(ruleClass, null);
         return ClassBasedRuleBuilder.with(ruleClass, objectFactory.createRule(ruleClass));
+    }
+
+    /**
+     * A JDK class (loaded by the bootstrap or platform class loader: java.*, the JDK's javax.*, arrays of them)
+     * can carry no rule annotations, so building a rule from it is always a mistake; text usually meant a name.
+     *
+     * @param ruleClass the rule class.
+     * @param target the rule object, or null when only the class was given.
+     */
+    private static void checkRuleClass(Class<?> ruleClass, Object target) {
+        ClassLoader loader = ruleClass.getClassLoader();
+        if (loader != null && loader != ClassLoader.getPlatformClassLoader()) return;
+        String message = "Rule.builder().with(...) takes a rule class or a rule object; ["
+                + ruleClass.getName() + "] is a JDK class.";
+        if (target instanceof CharSequence) {
+            message += " To name a lambda rule use Rule.builder().name(\"" + target + "\").";
+        }
+        throw new IllegalArgumentException(message);
     }
 
     /**

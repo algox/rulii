@@ -220,4 +220,29 @@ public class MessageFormatterTest {
         String actualMessage = messageFormatter.format(Locale.US, message, p1, p2);
         Assertions.assertEquals(expectedMessage, actualMessage);
     }
+
+    @Test
+    void aPlaceholderWithNoMatchIsNotFoundWithParameters() {
+        MessageFormatter messageFormatter = MessageFormatter.builder().build();
+        Assertions.assertEquals("Age 17 below [missing not found]",
+                messageFormatter.format(Locale.US, "Age ${age} below ${missing}", new ParameterInfo(0, "age", 17)));
+    }
+
+    @Test
+    void aPlaceholderWithNoParametersIsNotFound() {
+        // Used to throw IllegalArgumentException ("can't parse argument number: missing") from MessageFormat.
+        MessageFormatter messageFormatter = MessageFormatter.builder().build();
+        Assertions.assertEquals("Value [missing not found] bad",
+                messageFormatter.format(Locale.US, "Value ${missing} bad"));
+        Assertions.assertEquals("Value [missing not found] bad",
+                messageFormatter.format(Locale.US, "Value ${missing} bad", new ParameterInfo[0]));
+        Assertions.assertEquals("Value [missing not found] bad",
+                messageFormatter.format(Locale.US, "Value ${missing} bad", (ParameterInfo[]) null));
+    }
+
+    @Test
+    void aMessageWithoutPlaceholdersIsUnchangedWithNoParameters() {
+        MessageFormatter messageFormatter = MessageFormatter.builder().build();
+        Assertions.assertEquals("Value is bad", messageFormatter.format(Locale.US, "Value is bad"));
+    }
 }
