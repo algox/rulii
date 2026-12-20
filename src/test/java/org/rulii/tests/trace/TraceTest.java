@@ -35,7 +35,6 @@ import org.rulii.ruleset.RuleSet;
 import org.rulii.ruleset.RuleSetConditions;
 import org.rulii.ruleset.RuleSetExecutionStatus;
 import org.rulii.ruleset.RuleSetListener;
-import org.rulii.validation.RuleViolations;
 import org.rulii.validation.ValidationException;
 import org.rulii.validation.rules.notempty.NotEmptyValidationRule;
 import org.rulii.validation.rules.notnull.NotNullValidationRule;
@@ -487,7 +486,6 @@ public class TraceTest {
                 .build();
 
         AtomicBoolean start = new AtomicBoolean(false);
-        AtomicBoolean inputCheck = new AtomicBoolean(false);;
         AtomicBoolean preConditionCheck = new AtomicBoolean(false);;
         AtomicBoolean init = new AtomicBoolean(false);;
         AtomicInteger run = new AtomicInteger(0);
@@ -499,11 +497,6 @@ public class TraceTest {
             @Override
             public void onRuleSetStart(RuleSet<?> ruleSet, NamedScope ruleSetScope) {
                 start.set(true);
-            }
-
-            @Override
-            public void onRuleSetInputCheck(RuleSet<?> ruleSet, RuleViolations violations) {
-                inputCheck.set(violations.hasSevereErrors());
             }
 
             @Override
@@ -539,7 +532,6 @@ public class TraceTest {
 
         ruleSet.run(context);
         Assertions.assertTrue(start.get());
-        Assertions.assertFalse(inputCheck.get());
         Assertions.assertTrue(preConditionCheck.get());
         Assertions.assertTrue(init.get());
         Assertions.assertEquals(run.get(), 5);

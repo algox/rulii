@@ -42,11 +42,16 @@ public interface RuleSetListener {
     default void onRuleSetStart(RuleSet<?> ruleSet, NamedScope ruleSetScope) {}
 
     /**
-     * Method called when checking input against a RuleSet to identify any rule violations.
+     * Never called: the engine has no event for it. A RuleSet's input check produces no violations, it throws an
+     * {@link org.rulii.model.UnrulyException} naming the parameter, before {@link #onRuleSetStart}.
+     * Use {@link org.rulii.trace.CallListener#onInputCheck} instead, which is told about every input check of a
+     * RuleSet or RuleFlow, passed or failed, with the parameters and the failure.
      *
-     * @param ruleSet the RuleSet to check input against. Must not be null.
-     * @param violations the RuleViolations object to store any violations found. Must not be null.
+     * @param ruleSet the RuleSet whose input was checked.
+     * @param violations violations found.
+     * @deprecated never called; use {@link org.rulii.trace.CallListener#onInputCheck}. To be removed in 3.0.
      */
+    @Deprecated(since = "2.4", forRemoval = true)
     default void onRuleSetInputCheck(RuleSet<?> ruleSet, RuleViolations violations) {}
 
     /**

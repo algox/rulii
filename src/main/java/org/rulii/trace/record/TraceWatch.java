@@ -43,7 +43,6 @@ import org.rulii.trace.CallListener;
 import org.rulii.trace.ContextTracer;
 import org.rulii.util.TypeReference;
 import org.rulii.validation.RuleViolation;
-import org.rulii.validation.RuleViolations;
 
 import java.time.Duration;
 import java.util.Arrays;
@@ -446,7 +445,6 @@ public final class TraceWatch {
         // Rule sets
 
         @Override public void onRuleSetStart(RuleSet<?> ruleSet, NamedScope ruleSetScope) { if (active.length != 0) forward(s -> s.onRuleSetStart(ruleSet, ruleSetScope)); }
-        @Override public void onRuleSetInputCheck(RuleSet<?> ruleSet, RuleViolations violations) { if (active.length != 0) forward(s -> s.onRuleSetInputCheck(ruleSet, violations)); }
         @Override public void onRuleSetPreConditionCheck(RuleSet<?> ruleSet, Condition condition, boolean result) { if (active.length != 0) forward(s -> s.onRuleSetPreConditionCheck(ruleSet, condition, result)); }
         @Override public void onRuleSetInitializer(RuleSet<?> ruleSet, Action initializer) { if (active.length != 0) forward(s -> s.onRuleSetInitializer(ruleSet, initializer)); }
         @Override public void onRuleSetRuleRun(RuleSet<?> ruleSet, Rule rule, RuleResult executionResult, RuleSetExecutionStatus status) { if (active.length != 0) forward(s -> s.onRuleSetRuleRun(ruleSet, rule, executionResult, status)); }

@@ -435,11 +435,6 @@ final class RecordingSession implements CallListener {
     }
 
     @Override
-    public void onRuleSetInputCheck(RuleSet<?> ruleSet, RuleViolations violations) {
-        admit();
-    }
-
-    @Override
     public void onRuleSetPreConditionCheck(RuleSet<?> ruleSet, Condition condition, boolean result) {
         ThreadState state = admit();
         if (state != null && entryOf(state, ruleSet) instanceof RuleSetRun run) run.setPreCondition(result);
@@ -1145,7 +1140,6 @@ final class RecordingSession implements CallListener {
         @Override public void onRuleError(Rule rule, Exception e) { mark(); }
         @Override public void onRuleEnd(Rule rule, RuleResult result) { mark(); }
         @Override public void onRuleSetStart(RuleSet<?> ruleSet, NamedScope ruleSetScope) { mark(); }
-        @Override public void onRuleSetInputCheck(RuleSet<?> ruleSet, RuleViolations violations) { mark(); }
         @Override public void onRuleSetPreConditionCheck(RuleSet<?> ruleSet, Condition condition, boolean result) { mark(); }
         @Override public void onRuleSetInitializer(RuleSet<?> ruleSet, Action initializer) { mark(); }
         @Override public void onRuleSetRuleRun(RuleSet<?> ruleSet, Rule rule, RuleResult executionResult, RuleSetExecutionStatus status) { mark(); }

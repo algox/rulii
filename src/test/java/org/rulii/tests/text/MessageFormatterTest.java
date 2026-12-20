@@ -20,6 +20,7 @@ package org.rulii.tests.text;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.rulii.text.*;
+import org.rulii.validation.RuleViolation;
 
 import java.util.List;
 import java.util.Locale;
@@ -244,5 +245,112 @@ public class MessageFormatterTest {
     void aMessageWithoutPlaceholdersIsUnchangedWithNoParameters() {
         MessageFormatter messageFormatter = MessageFormatter.builder().build();
         Assertions.assertEquals("Value is bad", messageFormatter.format(Locale.US, "Value is bad"));
+    }
+
+    // -----------------------------------------------------------------------
+    // Apostrophes: text, not MessageFormat quotes ('' '{' '}' keep their meaning)
+    // -----------------------------------------------------------------------
+
+    private static String formatAB(String message) {
+        return MessageFormatter.builder().build().format(Locale.US, message,
+                new ParameterInfo(0, "a", "A"), new ParameterInfo(1, "b", "B"));
+    }
+
+    @Test
+    void anApostropheIsTextAndThePlaceholdersAfterItAreFilled() {
+        // Used to give "Customers age {0} is too low": the quote hid the value too.
+        Assertions.assertEquals("Customer's age A is too low", formatAB("Customer's age {0} is too low"));
+        Assertions.assertEquals("Customer's age A is too low", formatAB("Customer's age ${a} is too low"));
+        Assertions.assertEquals("Can't be A, don't use B", formatAB("Can't be {0}, don't use {1}"));
+        Assertions.assertEquals("Can't be A, don't use B", formatAB("Can't be ${a}, don't use ${b}"));
+    }
+
+    @Test
+    void aQuotedPlaceholderPrintsItsQuotes() {
+        // Used to give "Value {0} is bad".
+        Assertions.assertEquals("Value 'A' is bad", formatAB("Value '{0}' is bad"));
+        Assertions.assertEquals("Value 'A' is bad", formatAB("Value '${a}' is bad"));
+    }
+
+    @Test
+    void theMessageFormatEscapesKeepTheirMeaning() {
+        Assertions.assertEquals("it's A", formatAB("it''s {0}"));
+        Assertions.assertEquals("Use { and } for A", formatAB("Use '{' and '}' for {0}"));
+        Assertions.assertEquals("ends with '", formatAB("ends with ''"));
+    }
+
+    @Test
+    void quotedBracesThatAreNotAnArgumentKeepWorking() {
+        // MessageFormat quoting around braces that hold no argument index is kept, as before.
+        Assertions.assertEquals("{literal} A", formatAB("'{literal}' {0}"));
+        Assertions.assertEquals("Use {x} and it's A", formatAB("Use '{x}' and it's {0}"));
+        Assertions.assertEquals("{it's} A", formatAB("'{it''s}' {0}"));
+        Assertions.assertEquals("{a, b} A", formatAB("'{a, b}' {0}"));
+    }
+
+    @Test
+    void aQuotedArgumentWithOptionsIsFilled() {
+        Assertions.assertEquals("Total '42'", MessageFormatter.builder().build().format(Locale.US,
+                "Total '{0,number,integer}'", new ParameterInfo(0, "n", 42)));
+    }
+
+    @Test
+    void anApostropheAtEitherEndIsText() {
+        Assertions.assertEquals("'A", formatAB("'{0}"));
+        Assertions.assertEquals("A'", formatAB("{0}'"));
+        Assertions.assertEquals("'", formatAB("'"));
+        Assertions.assertEquals("rules' A", formatAB("rules' {0}"));
+    }
+
+    @Test
+    void aQuoteInsideAPlaceholdersOptionsIsLeftAlone() {
+        MessageFormatter messageFormatter = MessageFormatter.builder().build();
+        ParameterInfo amount = new ParameterInfo(0, "amount", 42);
+        Assertions.assertEquals("It's #42", messageFormatter.format(Locale.US, "It's {0,number,'#'0}", amount));
+        Assertions.assertEquals("It's #42", messageFormatter.format(Locale.US, "It's ${amount,number,'#'0}", amount));
+    }
+
+    @Test
+    void anApostropheWithNoParametersIsText() {
+        MessageFormatter messageFormatter = MessageFormatter.builder().build();
+        Assertions.assertEquals("It's done", messageFormatter.format(Locale.US, "It's done", new ParameterInfo[0]));
+        Assertions.assertEquals("It's [missing not found]", messageFormatter.format(Locale.US, "It's ${missing}", new ParameterInfo[0]));
+    }
+
+    @Test
+    void aMessageWithoutApostrophesIsUnchanged() {
+        Assertions.assertEquals("Value A must be B", formatAB("Value {0} must be ${b}"));
+    }
+
+    @Test
+    void theSameMessageFormatsTheSameEachTime() {
+        MessageFormatter messageFormatter = MessageFormatter.builder().build();
+        for (int i = 0; i < 3; i++) {
+            Assertions.assertEquals("Can't be 7", messageFormatter.format(Locale.US, "Can't be ${n}", new ParameterInfo(0, "n", 7)));
+        }
+    }
+
+    @Test
+    void theRawOverloadIsStillPlainMessageFormat() {
+        MessageFormatter messageFormatter = MessageFormatter.builder().build();
+        // format(Locale, String, Object...) is documented as MessageFormat: its quoting is unchanged.
+        Assertions.assertEquals("Cant be {0}", messageFormatter.format(Locale.US, "Can't be {0}", (Object) "A"));
+    }
+
+    @Test
+    void aViolationMessageKeepsItsApostrophe() {
+        RuleViolation violation = RuleViolation.builder().with("ageRule", "age.low")
+                .errorMessage("Customer's age ${age} is too low")
+                .param("age", 17)
+                .build(null, MessageFormatter.builder().build(), Locale.US);
+        Assertions.assertEquals("Customer's age 17 is too low", violation.getErrorMessage());
+    }
+
+    @Test
+    void aBundleMessageKeepsItsApostrophe() {
+        RuleViolation violation = RuleViolation.builder().with("ageRule", "test.apostrophe")
+                .param("age", 17)
+                .build(MessageResolver.builder("message-resolver").build(), MessageFormatter.builder().build(), Locale.US);
+        Assertions.assertEquals("Customer's age 17 is too low", violation.getErrorMessage());
     }
 }

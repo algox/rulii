@@ -56,9 +56,87 @@ public class DefaultMessageFormatter implements MessageFormatter {
      */
     @Override
     public String format(Locale locale, String message, ParameterInfo...parameters) {
-        FormattedText formattedText = cache.computeIfAbsent(message, FormattedTextParser::parse);
-        String template = formattedText.hasPlaceholders() ? formattedText.replaceWithIndex(parameters) : message;
+        FormattedText formattedText = cache.computeIfAbsent(message, text -> FormattedTextParser.parse(quoteApostrophes(text)));
+        String template = formattedText.hasPlaceholders() ? formattedText.replaceWithIndex(parameters) : formattedText.getTemplate();
         return format(locale, template, createArguments(parameters));
+    }
+
+    /**
+     * Makes an apostrophe in the text of a message literal. MessageFormat takes a single quote as the start of
+     * quoted text, so "Customer's age {0}" lost the apostrophe and the value after it. The three escapes
+     * MessageFormat users write keep their meaning: {@code ''} is an apostrophe, {@code '{'} and {@code '}'} a brace,
+     * and a quote around braces that hold no argument index ({@code '{literal}'}) still quotes them. A quote around an
+     * argument ({@code '{0}'}) is text, so the value is printed between apostrophes. Inside braces (a placeholder,
+     * {@code ${name}} included, with its format options) the text is left as written, so {@code {1,number,'#'0}}
+     * still works.
+     *
+     * @param message the message as written.
+     * @return the message with each lone apostrophe outside braces doubled; the message itself when it has none.
+     * @since 2.4
+     */
+    static String quoteApostrophes(String message) {
+        if (message.indexOf('\'') < 0) return message;
+
+        StringBuilder result = new StringBuilder(message.length() + 8);
+        int length = message.length();
+        int depth = 0;
+        boolean quoted = false;     // inside a quote within a placeholder's options
+        boolean quotedText = false; // inside a quote around braces that are not an argument ('{literal}')
+
+        for (int i = 0; i < length; i++) {
+            char c = message.charAt(i);
+
+            if (quotedText) {
+                // MessageFormat quoting, copied as written: '' stays an apostrophe, a single quote ends it
+                if (c == '\'' && i + 1 < length && message.charAt(i + 1) == '\'') {
+                    result.append("''");
+                    i++;
+                } else {
+                    if (c == '\'') quotedText = false;
+                    result.append(c);
+                }
+            } else if (depth > 0) {
+                // inside {...}: copy as is, counting braces the way MessageFormat does (a quoted brace does not count)
+                if (c == '\'') quoted = !quoted;
+                else if (!quoted && c == '{') depth++;
+                else if (!quoted && c == '}') depth--;
+                result.append(c);
+            } else if (c == '{') {
+                depth++;
+                result.append(c);
+            } else if (c != '\'') {
+                result.append(c);
+            } else if (i + 1 < length && message.charAt(i + 1) == '\'') {
+                result.append("''");                        // '' : an apostrophe, as before
+                i++;
+            } else if (i + 2 < length && (message.charAt(i + 1) == '{' || message.charAt(i + 1) == '}')
+                    && message.charAt(i + 2) == '\'') {
+                result.append(message, i, i + 3);           // '{' or '}' : a brace, as before
+                i += 2;
+            } else if (i + 1 < length && message.charAt(i + 1) == '{' && !isArgument(message, i + 1)) {
+                result.append(c);                           // '{literal}' : quoted braces, as before
+                quotedText = true;
+            } else {
+                result.append("''");                        // any other apostrophe is text
+            }
+        }
+
+        return result.toString();
+    }
+
+    /**
+     * Tells whether the braces opening at {@code brace} hold a MessageFormat argument: an index, optionally
+     * followed by format options ({@code {0}}, {@code {1,number}}).
+     */
+    private static boolean isArgument(String message, int brace) {
+        int i = brace + 1;
+        int length = message.length();
+        while (i < length && message.charAt(i) == ' ') i++;
+        int digits = i;
+        while (i < length && Character.isDigit(message.charAt(i))) i++;
+        if (i == digits) return false;
+        while (i < length && message.charAt(i) == ' ') i++;
+        return i < length && (message.charAt(i) == ',' || message.charAt(i) == '}');
     }
 
     /**
