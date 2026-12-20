@@ -82,8 +82,9 @@ public class AsyncRunSpec<SELF extends RuleFlowBuilderTemplate<SELF>> {
      * Launches the async step in a new {@link RuleContext} backed by an immutable snapshot of
      * the caller's current bindings, instead of the default {@link RuleContext#fork() fork}. The
      * async task can read all values visible at the time {@code asyncRun} executes, but cannot
-     * mutate the caller's bindings, nor push scopes of its own (so a rule set or nested flow
-     * cannot run in this mode).
+     * change them: setting the value of one of the caller's bindings throws. Bindings the task
+     * adds and scopes it pushes are its own and never reach the caller, so a rule set or nested
+     * flow runs in this mode as in the others.
      *
      * @return this spec.
      */

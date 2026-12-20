@@ -148,7 +148,7 @@ public final class NumberComparator {
         NumberSignum comparator = signumComparators.get(number.getClass());
         return comparator != null
                 ? comparator.signum(number)
-                : Long.signum(number.longValue());
+                : Integer.valueOf(Long.signum(number.longValue()));   // boxed: an int here unboxed the null NaN gives (NPE)
     }
 
     /**

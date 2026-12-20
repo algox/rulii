@@ -30,8 +30,9 @@ import java.util.List;
  * Pipeline command that evaluates a {@link Condition} and executes the matching branch.
  *
  * <p>If the condition evaluates to {@code true} the then-branch commands run; otherwise
- * the otherwise-branch commands run (which may be empty). Both branches execute within a
- * dedicated scope that is created and removed automatically.
+ * the otherwise-branch commands run (which may be empty). The branch runs in the flow's current
+ * scope: no scope is pushed for it, so what it binds is seen by the steps after the {@code when}.
+ * Wrap the branch in {@code scope(...)} for bindings that end with it.
  *
  * @author Max Arulananthan
  * @since 2.0

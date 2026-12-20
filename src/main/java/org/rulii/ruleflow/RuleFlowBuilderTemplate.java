@@ -76,9 +76,10 @@ import java.util.function.Supplier;
  * top-level decorator methods.
  *
  * <h3>Async pipeline</h3>
- * <p>{@code asyncRun()} launches a Rule, RuleSet, RuleFlow, Function, or Action on the context's
- * executor service and, if configured via {@code as()}, binds the resulting
- * {@link java.util.concurrent.CompletableFuture} into the current scope. {@code await()},
+ * <p>{@code asyncRun()} launches a Rule, RuleSet or RuleFlow, given or looked up in the
+ * {@link org.rulii.registry.RuleRegistry} by name or class, on the context's executor service
+ * and, if configured via {@code as()}, binds the resulting {@link java.util.concurrent.CompletableFuture}
+ * into the current scope. {@code await()},
  * {@code awaitAll()}, and {@code awaitAny()} later block on one or more of those bindings.
  * The step's {@link AsyncRunSpec} additionally exposes {@code thenRun()} — a follow-up command
  * body chained onto the future via {@code thenApplyAsync} — and {@code onException()} — a

@@ -108,7 +108,7 @@ public class StartsWithValidationRule extends ValueValidationRule {
 
     @Override
     public String toString() {
-        return "EndsWithValidationRule{"
+        return "StartsWithValidationRule{"
                 + "prefixes=" + Arrays.toString(prefixes)
                 + "}";
     }

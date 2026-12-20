@@ -77,7 +77,7 @@ public class MinValidationRule extends ValueValidationRule {
         }
 
         Integer result = NumberComparator.compare(number, min);
-        return result == null || result >= 0;
+        return result != null && result >= 0;   // NaN (null) is not in range
     }
 
     @Override

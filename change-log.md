@@ -36,6 +36,10 @@
 - `RuleSet.builder().with(ruleSet)` copies the rule set's category and tags, which it used to drop, so the copy is found by `RuleRegistry.getByCategory(...)` and `getByTags(...)` as the original is. `category(...)` on the builder replaces the copied category; `tags(...)` adds to the copied tags.
 - The conditions of `RuleSetConditions` work in a rule set run inside another rule set's run. `stopOnPassCount`, `stopWhenOnePasses`, `stopOnFailCount`, `stopWhenOneFails`, `stopOnSkipCount`, `stopWhenOneFailsOrSkipped`, `allMustPass`, `oneMustPass`, `noneCanPass` and `onlyOneCanPass` found the reserved `ruleSetStatus` and `ruleSet` bindings by type, which looks through every scope: a rule set run from a rule of another rule set (on the same context) saw both runs and failed with `BindingException: Multiple matches found`, and so did a run whose caller had bound a value of type `RuleSetExecutionStatus` or `RuleSet` itself. They now find them by name and type, which gives the innermost run's, so each condition reads the rule set it belongs to. A rule set that is not nested behaves as before.
 
+#### Validation
+- **Behaviour change:** `NaN` (a `Double` or `Float`) fails `min`, `max`, `decimalMin`, `decimalMax`, `positive`, `positiveOrZero`, `negative` and `negativeOrZero`, with a violation, as the text "NaN" already did. `min`, `max`, `decimalMin` and `decimalMax` used to pass it; the four sign rules failed the run with a `NullPointerException` from `NumberComparator.signum(Number)`, which now returns `null` for `NaN` as its javadoc says. Infinity is unchanged.
+- `StartsWithValidationRule.toString()` names itself (it printed `EndsWithValidationRule{...}`).
+
 ## [2.3.0]
 
 #### Scripting

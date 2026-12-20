@@ -82,7 +82,7 @@ public class DecimalMinValidationRule extends ValueValidationRule {
         }
 
         Integer result = NumberComparator.compare(number, min);
-        return result == null || (isInclusive() ? result >= 0 : result > 0);
+        return result != null && (isInclusive() ? result >= 0 : result > 0);   // NaN (null) is not in range
     }
 
     @Override

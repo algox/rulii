@@ -217,13 +217,6 @@ public interface RuleRegistry {
     }
 
     /**
-     * Retrieves all {@link RuleFlow} instances registered in this registry.
-     * Implementations backed by a typed registry (e.g. {@code DefaultRuleRegistry}) should
-     * override this to return a proper filtered list.
-     *
-     * @return list of all registered flows; never null, may be empty.
-     */
-    /**
      * The names every registered runnable can be looked up by with {@link #get(String)}.
      *
      * <p>This is the one enumeration primitive: everything else can be derived from it. The
@@ -267,7 +260,8 @@ public interface RuleRegistry {
     /**
      * The registered runnables in the given category or in one below it: {@code Pricing} lists what is
      * in {@code Pricing} and in {@code Pricing/Discounts}. The category is normalised as a definition's
-     * is ({@link RuleUtils#normalizeCategory}). In registration order, as {@link #getNames()} gives it.
+     * is ({@link RuleUtils#normalizeCategory}). In the order {@link #getNames()} gives them
+     * (by name in the shipped registries).
      *
      * @param category the category; must not be blank.
      * @return unmodifiable list; never null.
@@ -291,7 +285,8 @@ public interface RuleRegistry {
 
     /**
      * The registered runnables carrying every one of the given tags. Tags are normalised as a
-     * definition's are ({@link RuleUtils#normalizeTags}). In registration order.
+     * definition's are ({@link RuleUtils#normalizeTags}). In the order {@link #getNames()}
+     * gives them (by name in the shipped registries).
      *
      * @param tags the tags; at least one, none blank.
      * @return unmodifiable list; never null.
@@ -313,7 +308,8 @@ public interface RuleRegistry {
     }
 
     /**
-     * Every category a registered runnable declares, each once, in registration order.
+     * Every category a registered runnable declares, each once, in the order first met going through
+     * {@link #getNames()} (by name in the shipped registries).
      *
      * @return unmodifiable set; never null.
      * @since 2.2
@@ -331,7 +327,8 @@ public interface RuleRegistry {
     }
 
     /**
-     * Every tag a registered runnable declares, each once, in registration order.
+     * Every tag a registered runnable declares, each once, in the order first met going through
+     * {@link #getNames()} (by name in the shipped registries).
      *
      * @return unmodifiable set; never null.
      * @since 2.2

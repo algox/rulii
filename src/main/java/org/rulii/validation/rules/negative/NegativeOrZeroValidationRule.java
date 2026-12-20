@@ -71,7 +71,7 @@ public class NegativeOrZeroValidationRule extends ValueValidationRule {
         }
 
         Integer result = NumberComparator.signum(number);
-        return result == null || result <= 0;
+        return result != null && result <= 0;   // NaN (null) is not in range
     }
 
     @Override

@@ -77,7 +77,7 @@ public class MaxValidationRule extends ValueValidationRule {
         }
 
         Integer result = NumberComparator.compare(number, max);
-        return result == null || result <= 0;
+        return result != null && result <= 0;   // NaN (null) is not in range
     }
 
     @Override
