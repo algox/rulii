@@ -23,7 +23,7 @@ import org.rulii.lib.spring.util.Assert;
 import org.rulii.model.ExpressionInfo;
 import org.rulii.model.UnrulyException;
 
-import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Represents a function that applies a before function to the input and then executes a main function.
@@ -35,6 +35,9 @@ import java.util.UUID;
  * @since 1.0
  */
 public class ComposeWithBeforeFunction<V, T> implements Function<T> {
+
+    // A counter, not a random UUID: unique within the JVM, which is all a scope name has to be, at a fraction of the cost.
+    private static final AtomicLong SCOPE_COUNTER = new AtomicLong();
 
     private final Function<V> before;
     private final String resultBindingName;
@@ -60,7 +63,7 @@ public class ComposeWithBeforeFunction<V, T> implements Function<T> {
     @Override
     public T run(RuleContext ruleContext) throws UnrulyException {
         V value = before.apply(ruleContext);
-        NamedScope scope = ruleContext.getBindings().addScope(getName() + "-" + UUID.randomUUID());
+        NamedScope scope = ruleContext.getBindings().addScope(getName() + "-" + SCOPE_COUNTER.incrementAndGet());
 
         try {
             scope.getBindings().bind(resultBindingName, value);

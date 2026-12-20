@@ -25,7 +25,7 @@ import org.rulii.ruleflow.info.CommandInfo;
 
 import java.util.Collections;
 import java.util.List;
-import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Carries the handler commands for a caught exception of a specific type.
@@ -46,6 +46,9 @@ import java.util.UUID;
  * @since 2.0
  */
 public class RuleFlowExceptionHandler {
+
+    // A counter, not a random UUID: unique within the JVM, which is all a scope name has to be, at a fraction of the cost.
+    private static final AtomicLong SCOPE_COUNTER = new AtomicLong();
 
     private final Class<? extends Exception> exceptionType;
     private List<RuleFlowCommand> body = Collections.emptyList();
@@ -135,6 +138,6 @@ public class RuleFlowExceptionHandler {
     }
 
     protected String getScopeName() {
-        return "exception-scope-" + UUID.randomUUID().toString().substring(0, 8);
+        return "exception-scope-" + SCOPE_COUNTER.incrementAndGet();
     }
 }

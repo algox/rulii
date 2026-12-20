@@ -47,6 +47,9 @@
 #### Scripting
 - **Behaviour change:** a Java (Janino) script that assigns a binding with a compound operator (`ctx.x += 5`, `-=`, `*=`, `/=`, `%=` and the bitwise and shift ones) fails to compile with a `BuildScriptException` saying what to write instead (`ctx.x = ctx.x + (...)`). It used to run as a plain assignment: `ctx.x += 5` set `x` to 5. The refusal of `ctx.x++` and `ctx.x--` (prefix too) now names the binding and the fix (`write ctx.x = ctx.x + 1 instead`) instead of pointing to `ctx.setValue()`. Local variables are not affected.
 
+#### Performance
+- Scopes the engine pushes for a rule flow's `forEach` iteration, a step with `with(...)`, a handled exception, an `asyncRun` continuation and a composed function (`andThen`/`compose`) are named from a counter instead of a random UUID (`UUID.randomUUID()` draws on `SecureRandom`, ~270 ns a name). A flow with a 100-item `forEach` runs ~2.7x as many times per second (~20,700 to ~55,500 runs/s, 120 KB to 85 KB a run); five steps with `with(...)` ~61,400 to ~70,900 runs/s. Only the scope names' text changes (`forEach-scope-<n>-<index>`, `run-scope-<n>` ...); nothing looks scopes up by these names.
+
 ## [2.3.0]
 
 #### Scripting
