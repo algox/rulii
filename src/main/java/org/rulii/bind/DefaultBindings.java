@@ -145,7 +145,8 @@ public class DefaultBindings implements Bindings, PromiscuousBinder, Map<String,
     /**
      * Creates the data structure to store all the Bindings.
      *
-     * @return creates the data structure that will ultimately store the Bindings. Defaulted to HashMap.
+     * @return creates the data structure that will ultimately store the Bindings. Defaulted to a ConcurrentHashMap,
+     * so iteration does not follow the order the Bindings were added.
      */
     protected Map<String, Binding<?>> createBindings() {
         return new ConcurrentHashMap<>();

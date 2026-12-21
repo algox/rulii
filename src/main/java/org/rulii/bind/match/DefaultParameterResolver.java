@@ -32,6 +32,7 @@ import org.rulii.model.UnrulyException;
 import org.rulii.util.reflect.ObjectFactory;
 import org.rulii.util.reflect.ReflectionUtils;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -96,18 +97,29 @@ public class DefaultParameterResolver implements ParameterResolver {
             } else if (matchesCount == 1) {
                 result[index] = new ParameterMatch(parameterDefinition, matches.get(0), matcher);
             } else {
-                // More than one match found; let's see if there is a primary candidate
+                // More than one match found; exactly one primary candidate wins.
                 BindingMatch<Object> primaryBinding = null;
+                List<String> primaryNames = null;
 
                 for (BindingMatch<Object> m : matches) {
-                    // Primary candidate found
-                    if (m.getBinding().isPrimary()) {
+                    if (!m.getBinding().isPrimary()) continue;
+                    if (primaryBinding == null) {
                         primaryBinding = m;
-                        break;
+                    } else {
+                        if (primaryNames == null) {
+                            primaryNames = new ArrayList<>();
+                            primaryNames.add(primaryBinding.getBinding().getName());
+                        }
+                        primaryNames.add(m.getBinding().getName());
                     }
                 }
 
-                if (primaryBinding != null) {
+                if (primaryNames != null) {
+                    // Several primary candidates: which one would win is not defined; cannot proceed.
+                    throw new BindingException("Multiple primary matches found for (" + parameterDefinition.getTypeAndName()
+                            + ") Primary bindings " + primaryNames + ". Only one candidate can be primary.",
+                            definition, parameterDefinition, matchingStrategy, matches);
+                } else if (primaryBinding != null) {
                     result[index] = new ParameterMatch(parameterDefinition, primaryBinding);
                 } else {
                     // Too many matches found; cannot proceed.

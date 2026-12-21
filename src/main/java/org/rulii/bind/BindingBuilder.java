@@ -171,7 +171,8 @@ public final class BindingBuilder {
     }
 
     /**
-     * Determines whether the Binding is a primary one or not.
+     * Determines whether the Binding is a primary one or not. A primary Binding wins when a parameter matches
+     * several Bindings; only one of the candidates can be primary, more than one fails the match.
      *
      * @param primary Primary Binding ?
      * @return this for fluency.

@@ -28,6 +28,9 @@ import java.util.*;
 /**
  * The Bindings Container.
  *
+ * <p>Iteration order is not guaranteed: iterating, {@link #getNames()} and the map views need not follow the
+ * order the Bindings were added.</p>
+ *
  * @author Max Arulananthan
  * @since 1.0
  * @see Binding
@@ -466,7 +469,8 @@ public interface Bindings extends Iterable<Binding<?>>, Immutator<Bindings> {
     boolean removeBindingListener(BindingListener listener);
 
     /**
-     * Retrieves all the Binding Names (i.e. keys).
+     * Retrieves all the Binding Names (i.e. keys). The order is not guaranteed: it need not follow the order
+     * the Bindings were added.
      *
      * @return all the used keys.
      */

@@ -101,7 +101,9 @@ public interface Binding<T> extends Identifiable, Immutator<Binding<T>> {
 	}
 
 	/**
-	 * Gives higher preference to this Binding over other matched Bindings.
+	 * Gives higher preference to this Binding over other matched Bindings. When a parameter matches several
+	 * Bindings, the one primary candidate wins; more than one primary candidate, in any scopes, fails the
+	 * match with a {@link BindingException}.
 	 *
 	 * @return true if this Binding is to be treated as Primary; false otherwise.
 	 */

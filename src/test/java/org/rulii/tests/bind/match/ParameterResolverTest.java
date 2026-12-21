@@ -133,6 +133,70 @@ public class ParameterResolverTest {
     }
 
     @Test
+    public void twoPrimaryCandidatesInOneScopeFailTest() {
+        ParameterResolver resolver = ParameterResolver.builder().build();
+        List<MethodDefinition> definitions = MethodDefinition.load(TestClass.class, method -> method.getName().equals("testMethod2"), SourceDefinition.build());
+
+        // Before 2.4 the winner depended on the names' hash order.
+        Bindings bindings = Bindings.builder().standard();
+        bindings.bind("x", int.class, 10);
+        bindings.bind(Binding.builder().with("y").type(int.class).value(20).primary(true).build());
+        bindings.bind(Binding.builder().with("z").type(int.class).value(30).primary(true).build());
+
+        BindingException e = Assertions.assertThrows(BindingException.class, () -> resolver.match(definitions.get(0),
+                bindings, BindingMatchingStrategy.builder().matchByType(), ObjectFactory.builder().build()));
+        Assertions.assertTrue(e.getMessage().startsWith("Multiple primary matches found for (int a)"), e.getMessage());
+        Assertions.assertTrue(e.getMessage().contains("y") && e.getMessage().contains("z"), e.getMessage());
+        Assertions.assertFalse(e.getMessage().contains("[x"), e.getMessage());
+    }
+
+    @Test
+    public void twoPrimaryCandidatesAcrossScopesFailTest() {
+        ParameterResolver resolver = ParameterResolver.builder().build();
+        List<MethodDefinition> definitions = MethodDefinition.load(TestClass.class, method -> method.getName().equals("testMethod2"), SourceDefinition.build());
+
+        // Before 2.4 the outer one won.
+        ScopedBindings bindings = Bindings.builder().scoped();
+        bindings.bind(Binding.builder().with("outer").type(int.class).value(1).primary(true).build());
+        bindings.addScope("inner");
+        bindings.bind(Binding.builder().with("inner").type(int.class).value(2).primary(true).build());
+
+        BindingException e = Assertions.assertThrows(BindingException.class, () -> resolver.match(definitions.get(0),
+                bindings, BindingMatchingStrategy.builder().matchByType(), ObjectFactory.builder().build()));
+        Assertions.assertTrue(e.getMessage().contains("Primary bindings [outer, inner]"), e.getMessage());
+    }
+
+    @Test
+    public void onePrimaryCandidateAcrossScopesWinsTest() {
+        ParameterResolver resolver = ParameterResolver.builder().build();
+        List<MethodDefinition> definitions = MethodDefinition.load(TestClass.class, method -> method.getName().equals("testMethod2"), SourceDefinition.build());
+
+        ScopedBindings bindings = Bindings.builder().scoped();
+        bindings.bind(Binding.builder().with("outer").type(int.class).value(1).build());
+        bindings.addScope("inner");
+        bindings.bind(Binding.builder().with("inner").type(int.class).value(2).primary(true).build());
+        bindings.bind("other", int.class, 3);
+
+        List<ParameterMatch> matches = resolver.match(definitions.get(0), bindings,
+                BindingMatchingStrategy.builder().matchByType(), ObjectFactory.builder().build());
+        Assertions.assertEquals("inner", matches.get(0).getBinding().getName());
+    }
+
+    @Test
+    public void severalCandidatesWithoutPrimaryStillFailTest() {
+        ParameterResolver resolver = ParameterResolver.builder().build();
+        List<MethodDefinition> definitions = MethodDefinition.load(TestClass.class, method -> method.getName().equals("testMethod2"), SourceDefinition.build());
+
+        Bindings bindings = Bindings.builder().standard();
+        bindings.bind("x", int.class, 10);
+        bindings.bind("y", int.class, 20);
+
+        BindingException e = Assertions.assertThrows(BindingException.class, () -> resolver.match(definitions.get(0),
+                bindings, BindingMatchingStrategy.builder().matchByType(), ObjectFactory.builder().build()));
+        Assertions.assertTrue(e.getMessage().startsWith("Multiple matches found for (int a)"), e.getMessage());
+    }
+
+    @Test
     public void matchByNameTest2() {
         ParameterResolver resolver = ParameterResolver.builder().build();
         List<MethodDefinition> definitions = MethodDefinition.load(TestClass.class, method -> method.getName().equals("testMethod2"), SourceDefinition.build());
