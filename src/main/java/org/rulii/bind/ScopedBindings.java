@@ -51,9 +51,12 @@ public interface ScopedBindings extends Bindings {
     NamedScope getCurrentScope();
 
     /**
-     * Retrieves the parent of the current scope.
+     * Returns the scope directly below the current one, as long as it is not the root scope.
+     * The root scope is created by the engine and is never reported as a parent: this returns
+     * null when the current scope is the root scope or a scope added directly on top of it.
+     * Use {@link #getRootScope()} to reach the root scope.
      *
-     * @return parent scope; if current scope is the root scope then null.
+     * @return parent scope; null if the current scope is the root scope or the scope directly above it.
      */
     NamedScope getParentScope();
 
