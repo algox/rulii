@@ -159,6 +159,45 @@ public class ForkedScopedBindingsTest {
     }
 
     @Test
+    public void anInheritedScopeIsNotTheForksToRemoveWithOrWithoutOwnScopes() {
+        // Before 2.4 a fork with only its first scope said CannotRemoveRootScopeException here.
+        for (boolean ownScope : new boolean[] {false, true}) {
+            ScopedBindings parent = parent();
+            NamedScope inner = parent.getCurrentScope();
+            ScopedBindings fork = parent.fork();
+            if (ownScope) fork.addScope("own");
+            int forkSize = fork.getScopeSize();
+
+            Assertions.assertThrows(NoSuchBindingsException.class, () -> fork.removeScope("inner"));
+            Assertions.assertThrows(NoSuchBindingsException.class, () -> fork.removeScope(inner.getBindings()));
+            Assertions.assertThrows(NoSuchScopeException.class, () -> fork.removeScope(inner));
+            Assertions.assertThrows(NoSuchBindingsException.class, () -> fork.removeScope(fork.getRootScope().getBindings()));
+
+            Assertions.assertEquals(forkSize, fork.getScopeSize());
+            Assertions.assertSame(inner, parent.getScope("inner"));
+            Assertions.assertSame(inner, parent.getCurrentScope());
+        }
+    }
+
+    @Test
+    public void theForkScopeAsTargetLeavesTheScopesAboveIt() {
+        // Before 2.4 the scopes above the fork scope were popped, then the exception was thrown.
+        ScopedBindings fork = parent().fork();
+        NamedScope forkScope = fork.getCurrentScope();
+        NamedScope own = fork.addScope("own");
+        int forkSize = fork.getScopeSize();
+
+        Assertions.assertThrows(CannotRemoveRootScopeException.class, () -> fork.removeScope(forkScope));
+        Assertions.assertThrows(CannotRemoveRootScopeException.class, () -> fork.removeScope(forkScope.getBindings()));
+        Assertions.assertThrows(CannotRemoveRootScopeException.class, () -> fork.removeScope(forkScope.getName()));
+        Assertions.assertEquals(forkSize, fork.getScopeSize());
+        Assertions.assertSame(own, fork.getCurrentScope());
+
+        fork.removeScope(own);
+        Assertions.assertSame(forkScope, fork.getCurrentScope());
+    }
+
+    @Test
     public void removingAnInheritedScopeThroughTheForkFailsCleanly() {
         ScopedBindings parent = parent();
         NamedScope inner = parent.getCurrentScope();

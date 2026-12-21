@@ -216,13 +216,9 @@ public class DefaultScopedBindings implements ScopedBindings, Map<String, Object
     @Override
     public NamedScope removeScope() {
         // Check to make sure we are not removing the root scope (the fork scope, in a fork)
-        if (scopes.size() == floor + 1) {
-            throw new CannotRemoveRootScopeException();
-        }
+        if (scopes.size() == floor + 1) throw new CannotRemoveRootScopeException();
 
-        if (logger.isDebugEnabled()) {
-            logger.debug("Scope removed [" + scopes.get(scopes.size() - 1).getName() + "]");
-        }
+        if (logger.isDebugEnabled()) logger.debug("Scope removed [" + scopes.get(scopes.size() - 1).getName() + "]");
 
         NamedScope result = scopes.remove(scopes.size() - 1);
 
@@ -249,11 +245,6 @@ public class DefaultScopedBindings implements ScopedBindings, Map<String, Object
     public NamedScope removeScope(Bindings target) {
         Assert.notNull(target, "target cannot be null.");
 
-        // Check to make sure we are not removing the root scope (the fork scope, in a fork)
-        if (scopes.size() == floor + 1) {
-            throw new CannotRemoveRootScopeException();
-        }
-
         boolean found = false;
         for (NamedScope scope : getOwnedScopes()) {
             // Compare the reference to make sure we match.
@@ -264,8 +255,11 @@ public class DefaultScopedBindings implements ScopedBindings, Map<String, Object
         }
 
         // Could not find the requested Bindings (an inherited scope is not ours to remove)
-        if (!found) {
-            throw new NoSuchBindingsException(target);
+        if (!found) throw new NoSuchBindingsException(target);
+
+        // The bottom scope (the root; the fork scope, in a fork) stays: refuse before popping anything.
+        if (scopes.get(floor).getBindings() == target) {
+            throw new CannotRemoveRootScopeException();
         }
 
         NamedScope result;
@@ -293,9 +287,10 @@ public class DefaultScopedBindings implements ScopedBindings, Map<String, Object
         }
 
         // Could not find the requested Scope (an inherited scope is not ours to remove)
-        if (!found) {
-            throw new NoSuchScopeException(target);
-        }
+        if (!found) throw new NoSuchScopeException(target);
+
+        // The bottom scope (the root; the fork scope, in a fork) stays: refuse before popping anything.
+        if (scopes.get(floor) == target) throw new CannotRemoveRootScopeException();
 
         NamedScope result;
 

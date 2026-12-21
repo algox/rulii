@@ -83,6 +83,29 @@ public class ScopedBindingsCoverageTest {
     }
 
     @Test
+    public void testRemoveScope_rootTargetWithScopesAbove_leavesTheStackWhole() {
+        // Before 2.4 the scopes above the root were popped, then the exception was thrown.
+        ScopedBindings scoped = Bindings.builder().scoped();
+        NamedScope root = scoped.getRootScope();
+        NamedScope a = scoped.addScope("a");
+        NamedScope b = scoped.addScope("b");
+
+        Assertions.assertThrows(CannotRemoveRootScopeException.class, () -> scoped.removeScope(root.getBindings()));
+        Assertions.assertEquals(3, scoped.getScopeSize());
+        Assertions.assertSame(b, scoped.getCurrentScope());
+
+        Assertions.assertThrows(CannotRemoveRootScopeException.class, () -> scoped.removeScope(root));
+        Assertions.assertEquals(3, scoped.getScopeSize());
+
+        Assertions.assertThrows(CannotRemoveRootScopeException.class, () -> scoped.removeScope(root.getName()));
+        Assertions.assertEquals(3, scoped.getScopeSize());
+
+        // Removing an owned scope still pops it and everything above it.
+        scoped.removeScope(a);
+        Assertions.assertSame(root, scoped.getCurrentScope());
+    }
+
+    @Test
     public void testRemoveScopeByName_notFound_throws() {
         ScopedBindings scoped = Bindings.builder().scoped();
         scoped.addScope("someScope");
