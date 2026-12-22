@@ -20,7 +20,11 @@ package org.rulii.tests.text;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.rulii.text.*;
+import org.rulii.rule.Rule;
+import org.rulii.rule.RuleResult;
 import org.rulii.validation.RuleViolation;
+import org.rulii.validation.RuleViolations;
+import org.rulii.validation.rules.Validators;
 
 import java.util.List;
 import java.util.Locale;
@@ -352,5 +356,43 @@ public class MessageFormatterTest {
                 .param("age", 17)
                 .build(MessageResolver.builder("message-resolver").build(), MessageFormatter.builder().build(), Locale.US);
         Assertions.assertEquals("Customer's age 17 is too low", violation.getErrorMessage());
+    }
+
+    @Test
+    void aQuoteAroundBracesThatAreNotAPlaceholderPrintsThemAsBefore24() {
+        // 2.3.0 printed these; the first 2.4 rule threw (the first two) or printed the quotes (the third).
+        MessageFormatter messageFormatter = MessageFormatter.builder().build();
+        Assertions.assertEquals("Use the form key={value}",
+                messageFormatter.format(Locale.US, "Use the form 'key={value}'", new ParameterInfo[0]));
+        Assertions.assertEquals("Code must match [A-Z]{2,4}",
+                messageFormatter.format(Locale.US, "Code must match '[A-Z]{2,4}'", new ParameterInfo[0]));
+        Assertions.assertEquals("Close with }}", messageFormatter.format(Locale.US, "Close with '}}'", new ParameterInfo[0]));
+        Assertions.assertEquals("It's A, use [0-9]{2,4} for B",
+                formatAB("It's ${a}, use '[0-9]{2,4}' for {1}"));
+    }
+
+    @Test
+    void aQuoteAroundAPlaceholderWithItsOptionsIsText() {
+        Assertions.assertEquals("Value 'A' is bad", formatAB("Value '${a}' is bad"));
+        Assertions.assertEquals("Value 'A', and B", formatAB("Value '{0}', and {1}"));
+    }
+
+    @Test
+    void apostrophesAroundBracesThatAreNotPlaceholdersPairUpAsBefore24() {
+        // Documented limit: read as text, {x} could not be formatted; read as a quote it prints as in 2.3.0.
+        Assertions.assertEquals("Its {x}, isnt it", formatAB("It's {x}, isn't it"));
+        // A brace holding a lone number is an argument, also between apostrophes: write '[0-9]{3,3}'.
+        Assertions.assertEquals("Code must match '[0-9]{3}'", formatAB("Code must match '[0-9]{3}'"));
+    }
+
+    @Test
+    void aValidatorMessageWithQuotedBracesProducesItsViolation() {
+        // The first 2.4 rule failed the rule's otherwise action with IllegalArgumentException.
+        Rule rule = Validators.notNull(Validators.binding("value")).message("Use the form 'key={value}'").build();
+        RuleViolations errors = new RuleViolations();
+
+        RuleResult result = rule.run(ruleViolations -> errors, value -> (Object) null);
+        Assertions.assertTrue(result.status().isFail());
+        Assertions.assertEquals("Use the form key={value}", errors.getViolations().get(0).getErrorMessage());
     }
 }

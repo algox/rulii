@@ -49,7 +49,15 @@ public interface MessageFormatter {
     String format(Locale locale, String message, Object...args);
 
     /**
-     * Formats a message with placeholders using the specified locale and parameter information.
+     * Formats a message with placeholders using the specified locale and parameter information. This is the path of
+     * every rule and violation message.
+     *
+     * <p>Apostrophes (since 2.4): an apostrophe is text ({@code Customer's age ${age}}), so a quote around a
+     * placeholder prints the value between apostrophes ({@code '${name}'}, {@code '{0}'}). {@code ''} is an
+     * apostrophe. An apostrophe is a MessageFormat quote only when a closing apostrophe follows and the text between
+     * the two holds a brace that is not a placeholder ({@code 'key={value}'}, {@code '[A-Z]{2,4}'}, {@code '{'}):
+     * that text is printed as written. Quotes inside a placeholder's format options ({@code {0,number,'#'0}}) keep
+     * their MessageFormat meaning. {@link #format(Locale, String, Object...)} is plain MessageFormat.</p>
      *
      * @param locale     the locale to be used for formatting
      * @param message    the message to be formatted
