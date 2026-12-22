@@ -18,7 +18,7 @@
 package org.rulii.ruleset;
 
 import org.rulii.bind.ReservedBindings;
-import org.rulii.bind.match.MatchByNameAndTypeMatchingStrategy;
+import org.rulii.bind.match.MatchByNameThenTypeMatchingStrategy;
 import org.rulii.bind.match.MatchByTypeMatchingStrategy;
 import org.rulii.context.RuleContext;
 import org.rulii.model.condition.Condition;
@@ -190,8 +190,9 @@ public final class RuleSetConditions {
 
     /**
      * A Condition on the status of the RuleSet it belongs to. The status is the reserved
-     * {@code ruleSetStatus} binding, resolved by name and type: in a RuleSet run inside another RuleSet's
-     * run, the innermost run's.
+     * {@code ruleSetStatus} binding, found by name first: in a RuleSet run inside another RuleSet's
+     * run, the innermost run's. With no binding of that name (a status bound under another name, outside
+     * a run), it is found by type, as before 2.4.
      *
      * @param test the test on the status.
      * @return the Condition.
@@ -200,14 +201,15 @@ public final class RuleSetConditions {
         return Condition.builder().with((RuleSetExecutionStatus ruleSetStatus) -> test.test(ruleSetStatus))
                 .param(0)
                     .name(ReservedBindings.RULE_SET_STATUS.getName())
-                    .matchUsing(MatchByNameAndTypeMatchingStrategy.class)
+                    .matchUsing(MatchByNameThenTypeMatchingStrategy.class)
                 .build()
                 .build();
     }
 
     /**
      * A Condition on the rules of the RuleSet it belongs to. The RuleSet is the reserved {@code ruleSet}
-     * binding, resolved by name and type, so the innermost run's in a nested run; the RuleContext is
+     * binding, found by name first, so the innermost run's in a nested run; with no binding of that name
+     * (a RuleSet bound under another name), it is found by type, as before 2.4. The RuleContext is
      * matched by type, as a nested run shares its caller's context.
      *
      * @param test the test on the context and the RuleSet.
@@ -220,7 +222,7 @@ public final class RuleSetConditions {
                 .build()
                 .param(1)
                     .name(ReservedBindings.RULE_SET.getName())
-                    .matchUsing(MatchByNameAndTypeMatchingStrategy.class)
+                    .matchUsing(MatchByNameThenTypeMatchingStrategy.class)
                 .build()
                 .build();
     }

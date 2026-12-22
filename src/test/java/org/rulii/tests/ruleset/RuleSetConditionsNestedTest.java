@@ -18,13 +18,17 @@
 package org.rulii.tests.ruleset;
 
 import org.junit.jupiter.api.Test;
+import org.rulii.bind.Bindings;
 import org.rulii.context.RuleContext;
 import org.rulii.model.condition.Condition;
 import org.rulii.rule.Rule;
+import org.rulii.ruleflow.RuleFlow;
 import org.rulii.ruleset.RuleSet;
 import org.rulii.ruleset.RuleSetConditions;
 import org.rulii.ruleset.RuleSetExecutionStatus;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -33,11 +37,13 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.rulii.model.action.Actions.action;
 import static org.rulii.model.condition.Conditions.condition;
+import static org.rulii.model.function.Functions.function;
 
 /**
  * The conditions of {@link RuleSetConditions} in a rule set that runs inside another rule set's run,
  * on the same {@link RuleContext}: each must read the rule set it belongs to (the innermost run), not
- * fail because the outer run's status and rule set are visible too.
+ * fail because the outer run's status and rule set are visible too. Outside a run, a status or rule set
+ * bound under another name is still found by type, as before 2.4.
  *
  * @author Max Arulananthan
  * @since 2.4
@@ -185,5 +191,44 @@ class RuleSetConditionsNestedTest {
         RuleSetExecutionStatus status = outer.run(RuleContext.builder().standard().build());
         assertEquals(1, innerStatus.get().size());
         assertEquals(2, status.size(), "the outer stop condition counts the outer run's passes");
+    }
+
+    // Outside a rule set's own run: a status or rule set bound under another name is found by type, as before 2.4.
+    // -----------------------------------------------------------------------
+
+    @Test
+    void aFlowConditionReadsAStatusBoundUnderAnotherName() {
+        RuleSet<?> ruleSet = RuleSet.builder().with("RS").rule(failing("r")).build();
+        List<String> log = new ArrayList<>();
+        RuleFlow<Object> flow = RuleFlow.builder().name("F")
+                .run(ruleSet, spec -> spec.as("status"))
+                .when(RuleSetConditions.stopWhenOneFails(), body -> body.execute(action(() -> log.add("failed"))))
+                .returning(function((RuleContext ruleContext) -> "done"))
+                .build();
+
+        assertEquals("done", flow.run());
+        assertEquals(List.of("failed"), log);
+    }
+
+    @Test
+    void aRuleConditionReadsARuleSetBoundUnderAnotherName() {
+        RuleSet<?> mySet = RuleSet.builder().with("Inner").rule(passing("ok")).build();
+        Rule rule = Rule.builder().name("check").given(RuleSetConditions.allMustPass()).build();
+        Bindings bindings = Bindings.builder().standard();
+        bindings.bind("mySet", RuleSet.class, mySet);
+
+        assertTrue(rule.run(RuleContext.builder().with(bindings).build()).status().isPass());
+    }
+
+    @Test
+    void aStatusConditionReadsAStatusBoundUnderAnotherName() {
+        RuleSet<RuleSetExecutionStatus> earlier = RuleSet.builder().with("Earlier").rule(passing("E")).build();
+        RuleSetExecutionStatus previous = earlier.run(RuleContext.builder().standard().build());
+        Bindings bindings = Bindings.builder().standard();
+        bindings.bind("previous", RuleSetExecutionStatus.class, previous);
+        RuleContext context = RuleContext.builder().with(bindings).build();
+
+        assertTrue(RuleSetConditions.stopOnPassCount(1).isTrue(context));
+        assertFalse(RuleSetConditions.stopOnPassCount(2).isTrue(context));
     }
 }
