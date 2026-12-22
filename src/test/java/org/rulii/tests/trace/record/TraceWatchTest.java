@@ -41,6 +41,8 @@ import org.rulii.trace.record.TraceWatch;
 import org.rulii.trace.record.WatchStats;
 import org.rulii.validation.RuleViolation;
 import org.rulii.validation.RuleViolations;
+import org.rulii.validation.Severity;
+import org.rulii.validation.rules.Validators;
 
 import java.lang.ref.WeakReference;
 import java.time.Duration;
@@ -63,6 +65,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.rulii.model.action.Actions.action;
 import static org.rulii.model.condition.Conditions.condition;
 import static org.rulii.model.function.Functions.function;
+import static org.rulii.validation.rules.Validators.binding;
 
 /**
  * Tests for {@link TraceWatch}: which runs it records, which traces it keeps, and that a watched run behaves as an
@@ -328,6 +331,26 @@ public class TraceWatchTest {
         assertEquals(1, collector.dropped.size());
     }
 
+
+    @Test
+    void theKeepConditionSeesAValidatingRuleSetsViolations() {
+        RuleSet<?> signup = RuleSet.builder().with("watchedSignup").validating()
+                .rule(Validators.notNull(binding("name")).severity(Severity.WARNING).build())
+                .build();
+        keep(recorder.watch()
+                .keepIf(condition((List<RuleViolation> violations) -> !violations.isEmpty()))
+                .start());
+
+        Bindings warned = Bindings.builder().standard();
+        warned.bind("name", String.class, null);
+        signup.run(RuleContext.builder().build(warned));
+        Bindings clean = Bindings.builder().standard();
+        clean.bind("name", String.class, "Ann");
+        signup.run(RuleContext.builder().build(clean));
+
+        assertEquals(1, collector.ended.size(), "the warned run is kept: the set bound its own ruleViolations");
+        assertEquals(1, collector.dropped.size());
+    }
     @Test
     void aScriptConditionWorks() {
         Condition when = Condition.builder().build(Script.builder().build("java", "ctx.amount > 100"));

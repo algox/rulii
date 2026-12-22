@@ -79,13 +79,14 @@ final class Plan {
     final Map<String, TableCounter> tablesByName = new HashMap<>();
     final List<TableCounter> tableOrder = new ArrayList<>();
     final IdentityHashMap<Rule, RowCounter> rows = new IdentityHashMap<>();
+    final Map<String, RowCounter> rowsByName = new HashMap<>();
 
     final IdentityHashMap<RuleFlow<?>, FlowCounter> flows = new IdentityHashMap<>();
     final Map<String, FlowCounter> flowsByName = new HashMap<>();
     final List<FlowCounter> flowOrder = new ArrayList<>();
 
-    final IdentityHashMap<Object, BranchCounter> whenConditions = new IdentityHashMap<>();
-    final IdentityHashMap<Object, BranchCounter> listSources = new IdentityHashMap<>();
+    /** The when and for-each steps of the measured flows, by the step itself (the engine names it in onBranch). */
+    final IdentityHashMap<RuleFlowCommand, BranchCounter> branchSteps = new IdentityHashMap<>();
 
     final IdentityHashMap<Object, Boolean> ignored = new IdentityHashMap<>();
     final Set<String> ignoredNames = new LinkedHashSet<>();
@@ -99,7 +100,6 @@ final class Plan {
     private final Set<String> excludeTags;
     private final List<RuleRegistry> registries;
     private final IdentityHashMap<Object, Boolean> seen = new IdentityHashMap<>();
-    private final IdentityHashMap<Object, String> conditionOwners = new IdentityHashMap<>();
 
     Plan(List<RuleRegistry> registries, List<Runnable<?>> targets, Set<String> excludeNames,
          Set<String> excludeCategories, Set<String> excludeTags, boolean branches) {
@@ -122,6 +122,10 @@ final class Plan {
         rulesByName.values().removeIf(c -> c.identityOnly);
         uniqueNames(setOrder, c -> c.name, setsByName);
         uniqueNames(tableOrder, c -> c.name, tablesByName);
+        // The rows of a table found by name, by their rule names (<table>_<id>): a rebuilt table's rows are new rules.
+        List<RowCounter> namedRows = new ArrayList<>();
+        for (TableCounter table : tablesByName.values()) namedRows.addAll(table.rows);
+        uniqueNames(namedRows, r -> r.row.getRuleName(), rowsByName);
         uniqueNames(flowOrder, c -> c.name, flowsByName);
 
         int items = ruleOrder.size() + setOrder.size() + tableOrder.size() + flowOrder.size();
@@ -141,6 +145,11 @@ final class Plan {
     SetCounter set(RuleSet<?> ruleSet) {
         SetCounter result = sets.get(ruleSet);
         return result != null || tables.containsKey(ruleSet) ? result : setsByName.get(ruleSet.getName());
+    }
+
+    RowCounter row(Rule rule) {
+        RowCounter result = rows.get(rule);
+        return result != null ? result : rowsByName.get(rule.getName());
     }
 
     TableCounter table(RuleSet<?> ruleSet) {
@@ -288,11 +297,9 @@ final class Plan {
             String path = prefix + (i + 1);
 
             if (command instanceof WhenCommand when) {
-                flow.branches.add(branch(flow, path, label(command), BranchItem.Kind.WHEN, when.getCondition(),
-                        whenConditions));
+                flow.branches.add(branch(path, label(command), BranchItem.Kind.WHEN, when));
             } else if (command instanceof ForEachCommand forEach) {
-                flow.branches.add(branch(flow, path, label(command), BranchItem.Kind.FOR_EACH, forEach.getListSource(),
-                        listSources));
+                flow.branches.add(branch(path, label(command), BranchItem.Kind.FOR_EACH, forEach));
             } else if (command instanceof RunCommand run) {
                 runTarget(flow, path, run.getRunnable(), run.getNameInRegistry());
             } else if (command instanceof AsyncRunCommand run) {
@@ -308,28 +315,11 @@ final class Plan {
         }
     }
 
-    private BranchCounter branch(FlowCounter flow, String path, String label, BranchItem.Kind kind, Object source,
-                                 IdentityHashMap<Object, BranchCounter> lookup) {
-        String where = "RuleFlow [" + flow.name + "] step [" + path + " " + label + "]";
+    /** A when or for-each step: counted by the step itself, whatever its condition or list source is or shares. */
+    private BranchCounter branch(String path, String label, BranchItem.Kind kind, RuleFlowCommand step) {
         if (!branches) return new BranchCounter(path, label, kind, false, "branches off");
-        if (!(source instanceof AbstractRunnable)) {
-            String note = kind == BranchItem.Kind.WHEN
-                    ? "its condition is combined with and/or/not, so the way it went is not seen"
-                    : "its list source does not report its calls, so the way it went is not seen";
-            warnings.add(where + ": " + note + ".");
-            return new BranchCounter(path, label, kind, false, note);
-        }
-        String other = conditionOwners.putIfAbsent(source, where);
-        if (other != null) {
-            BranchCounter first = lookup.remove(source);
-            if (first != null) first.unmeasure("shares its " + (kind == BranchItem.Kind.WHEN ? "condition" : "list source")
-                    + " with another step");
-            String note = "shares its " + (kind == BranchItem.Kind.WHEN ? "condition" : "list source") + " with " + other;
-            warnings.add(where + ": " + note + ", so neither is measured.");
-            return new BranchCounter(path, label, kind, false, note);
-        }
         BranchCounter result = new BranchCounter(path, label, kind, true, null);
-        lookup.put(source, result);
+        branchSteps.put(step, result);
         return result;
     }
 
@@ -662,8 +652,8 @@ final class Plan {
         final String path;
         final String label;
         final BranchItem.Kind kind;
-        boolean measured;
-        String note;
+        final boolean measured;
+        final String note;
         final LongAdder taken = new LongAdder();
         final LongAdder notTaken = new LongAdder();
 
@@ -674,11 +664,6 @@ final class Plan {
             this.kind = kind;
             this.measured = measured;
             this.note = note;
-        }
-
-        void unmeasure(String why) {
-            measured = false;
-            note = why;
         }
 
         void reset() {

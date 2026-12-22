@@ -59,10 +59,13 @@ import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
@@ -193,8 +196,13 @@ final class RecordingSession implements CallListener {
             top = new ArrayList<>(roots);
         }
 
+        // Without a ruleViolations binding at the end (a validating rule set binds its own, gone with its scope; a
+        // capture has no context), the violations are those the recorded rules added.
+        List<RuleViolation> violations = readViolations();
+        if (violations == null) violations = addedByRules(top);
+
         return new RuleTrace(info, duration, top, keepResult ? result : null, resultValue, exception,
-                readViolations(), bindings, startBindings, endBindings, recorder.isValues(), truncated);
+                violations, bindings, startBindings, endBindings, recorder.isValues(), truncated);
     }
 
     /** Gives the completed trace to the listeners. */
@@ -217,6 +225,27 @@ final class RecordingSession implements CallListener {
                 logger.warn("Trace listener [" + listener + "] threw an exception on trace drop. Ignoring.", e);
             }
         }
+    }
+
+    /**
+     * The violations the recorded rules added, in the order the rules started, each once (a rule's own include those
+     * of the runs started inside it); null when they added none.
+     */
+    private static List<RuleViolation> addedByRules(List<TraceNode> roots) {
+        List<RuleRun> runs = new ArrayList<>();
+        for (TraceNode root : roots) ruleRuns(root, runs);
+        runs.sort(Comparator.comparingInt(RuleRun::getPosition));
+        Set<RuleViolation> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        List<RuleViolation> result = new ArrayList<>();
+        for (RuleRun run : runs) {
+            for (RuleViolation violation : run.getViolations()) if (seen.add(violation)) result.add(violation);
+        }
+        return result.isEmpty() ? null : result;
+    }
+
+    private static void ruleRuns(TraceNode node, List<RuleRun> result) {
+        if (node instanceof RuleRun run) result.add(run);
+        for (TraceNode child : node.getChildren()) ruleRuns(child, result);
     }
 
     private List<RuleViolation> readViolations() {

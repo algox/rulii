@@ -25,6 +25,7 @@ import org.rulii.model.Runnable;
 import org.rulii.ruleflow.RuleFlow;
 import org.rulii.ruleflow.command.BindCommand;
 import org.rulii.ruleflow.command.ForEachCommand;
+import org.rulii.ruleflow.command.RuleFlowCommand;
 import org.rulii.script.Script;
 
 import java.util.List;
@@ -148,10 +149,23 @@ public interface CallListener extends RuliiListener {
      * @param ruleFlow the flow.
      * @param command the for-each step.
      * @param index the iteration's index, from 0.
-     * @param exception what the iteration threw, or null.
+     * @param exception what the iteration threw, or null; an {@code exit} from the flow is not a failure: null.
      */
     default void onIterationEnd(RuleContext ruleContext, RuleFlow<?> ruleFlow, ForEachCommand command, int index,
                                 Exception exception) {}
+
+    /**
+     * A rule flow's when step has decided which way to go (its condition held or not), or its for-each step has read
+     * its list (it had items or not). Fired once per evaluation, after the condition or list source ran and before
+     * the branch or the first iteration; not fired when the condition or list source threw.
+     *
+     * @param ruleContext the flow's context.
+     * @param ruleFlow the flow.
+     * @param command the when or for-each step.
+     * @param taken whether the condition held, or the list had items.
+     * @since 2.4
+     */
+    default void onBranch(RuleContext ruleContext, RuleFlow<?> ruleFlow, RuleFlowCommand command, boolean taken) {}
 
     /**
      * A rule, rule set (a decision table included) or rule flow starts running in this context: called where the

@@ -22,9 +22,11 @@ package org.rulii.trace.coverage;
  * true ({@code taken}: the then body ran) or false ({@code notTaken}); for a for-each, with items ({@code taken}:
  * the body ran) or empty ({@code notTaken}).
  *
- * <p>Branches are measured only when the coverage was started with branches on, and only for a step whose
- * condition or list source reports its own calls (a lambda, class or script condition or function); one combined
- * with {@code and}/{@code or}/{@code not}, or used by two steps, is listed with {@code measured} false and a note.
+ * <p>Branches are measured when the coverage was started with branches on (else each is listed with
+ * {@code measured} false and the note {@code branches off}). They are counted by the step itself, from the engine's
+ * {@link org.rulii.trace.CallListener#onBranch} event, so any condition or list source is measured: one combined
+ * with {@code and}/{@code or}/{@code not}, one shared with another step or a rule, the same singleton as a rule's
+ * default condition.
  *
  * @param path the step's position: {@code 3} for the third top-level step, {@code 3.then.1} for the first step of
  *             its then body ({@code else}, {@code body} for the other bodies).

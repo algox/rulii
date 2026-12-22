@@ -49,6 +49,8 @@ import org.rulii.trace.record.TraceListener;
 import org.rulii.trace.record.TraceNode;
 import org.rulii.trace.record.TraceRecorder;
 import org.rulii.validation.RuleViolations;
+import org.rulii.validation.Severity;
+import org.rulii.validation.rules.Validators;
 
 import javax.script.ScriptEngine;
 import javax.script.ScriptEngineManager;
@@ -74,6 +76,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.rulii.model.action.Actions.action;
 import static org.rulii.model.condition.Conditions.condition;
 import static org.rulii.model.function.Functions.function;
+import static org.rulii.validation.rules.Validators.binding;
 
 /**
  * Tests for {@link TraceRecorder}: what a trace holds, where async and nested work goes, that recordings do not mix,
@@ -557,6 +560,23 @@ public class TraceRecorderTest {
         assertEquals("\"init\"", calls.get(0).getChanges().get(0).after().toString());
     }
 
+
+    @Test
+    void anExitInsideAForEachIsAnEarlyExitNotAFailedIteration() {
+        RuleFlow<Object> flow = RuleFlow.builder().name("exitsEarly")
+                .forEach(function(() -> List.of("a", "b", "c")), "item",
+                        body -> body.when(condition((String item) -> item.equals("b")), then -> then.exit(function(() -> "left"))))
+                .build();
+
+        RuleTrace trace = VALUES.run(flow, RuleContext.builder().build());
+
+        RuleFlowRun run = trace.getRuleFlowRuns().get(0);
+        assertTrue(run.isEarlyExit(), trace.toString());
+        assertNull(trace.getException(), trace.toString());
+        List<Call> iterations = run.getCalls().stream().filter(c -> c.getKind() == CallKind.ITERATION).toList();
+        assertEquals(2, iterations.size(), trace.toString());
+        assertTrue(iterations.stream().allMatch(c -> c.getException() == null), "no iteration failed: " + trace);
+    }
     @Test
     void eachRuleRecordsTheViolationsItAdded() {
         Rule first = Rule.builder().name("first").given(condition(() -> false))
@@ -584,6 +604,44 @@ public class TraceRecorderTest {
         }
     }
 
+
+    private static RuleSet<?> signup() {
+        return RuleSet.builder().with("signup").validating()
+                .rule(Validators.notNull(binding("email")).build())
+                .rule(Validators.notNull(binding("name")).severity(Severity.WARNING).build())
+                .build();
+    }
+
+    private static RuleContext signupContext(String email, String name) {
+        Bindings bindings = Bindings.builder().standard();
+        bindings.bind("email", String.class, email);
+        bindings.bind("name", String.class, name);
+        return RuleContext.builder().build(bindings);
+    }
+
+    @Test
+    void aValidatingRuleSetsViolationsAreInItsTrace() {
+        // The set binds its own ruleViolations, gone with its scope: the trace has what its rules added.
+        RuleTrace failed = PLAIN.run(signup(), signupContext(null, null));
+        assertNotNull(failed.getException());
+        assertEquals(2, failed.getViolations().size(), failed.toString());
+        assertEquals(Severity.WARNING, failed.getViolations().get(1).getSeverity());
+
+        RuleTrace warned = PLAIN.run(signup(), signupContext("a@b.c", null));
+        assertNull(warned.getException());
+        assertEquals(1, warned.getViolations().size(), "a warning is kept although the set passed");
+
+        RuleTrace captured = PLAIN.capture(() -> signup().run(signupContext("a@b.c", null)));
+        assertEquals(1, captured.getViolations().size(), "a capture has what its rules added");
+
+        RuleViolations bound = new RuleViolations();
+        bound.add("earlier", "earlier.bad");
+        RuleContext withBinding = signupContext("a@b.c", null);
+        withBinding.getBindings().bind("ruleViolations", RuleViolations.class, bound);
+        assertEquals(2, PLAIN.run(signup(), withBinding).getViolations().size(), "a caller's binding is read, as before");
+
+        assertNull(PLAIN.run(signup(), signupContext("a@b.c", "Ann")).getViolations(), "none added, none bound");
+    }
     private static List<String> codes(RuleRun run) {
         return run.getViolations().stream().map(org.rulii.validation.RuleViolation::getErrorCode).toList();
     }

@@ -28,6 +28,7 @@ import org.rulii.decisiontable.NoMatchPolicy;
 import org.rulii.decisiontable.OutputColumn;
 import org.rulii.model.UnrulyException;
 import org.rulii.model.condition.Condition;
+import org.rulii.model.condition.Conditions;
 import org.rulii.registry.RuleRegistry;
 import org.rulii.rule.Rule;
 import org.rulii.ruleflow.RuleFlow;
@@ -362,6 +363,47 @@ public class RuleCoverageTest {
         }
     }
 
+
+    private static DecisionTable discounts() {
+        return DecisionTable.builder().with("covRebuilt")
+                .input("tier", String.class).output("discount", Integer.class)
+                .rowWithId("gold", null, "GOLD", "20")
+                .row("SILVER", "5")
+                .build();
+    }
+
+    @Test
+    void aRebuiltDecisionTableHasItsRowsMatchedByName() {
+        DecisionTable measured = discounts();
+        DecisionTable rebuilt = discounts();
+        try (RuleCoverage coverage = RuleCoverage.builder().measure(measured).start()) {
+            rebuilt.run(tier -> "GOLD");
+            rebuilt.run(tier -> "SILVER");
+            rebuilt.run(tier -> "GOLD");
+
+            CoverageReport report = coverage.snapshot();
+            TableItem item = report.getTables().get(0);
+            assertEquals(3, item.runs(), "the table by its name");
+            assertEquals(List.of(2L, 1L), item.rows().stream().map(r -> r.matched()).toList(), "its rows by their rule names");
+            assertEquals(0, report.getNotMeasured(), report.getNotMeasuredNames().toString());
+        }
+    }
+
+    @Test
+    void twoMeasuredTablesOfOneNameKeepTheirRowsByIdentity() {
+        DecisionTable first = discounts();
+        DecisionTable second = discounts();
+        DecisionTable rebuilt = discounts();
+        try (RuleCoverage coverage = RuleCoverage.builder().measure(first, second).start()) {
+            second.run(tier -> "GOLD");
+            rebuilt.run(tier -> "GOLD");
+
+            List<TableItem> tables = coverage.snapshot().getTables();
+            assertEquals(List.of(0L, 0L), tables.get(0).rows().stream().map(r -> r.matched()).toList());
+            assertEquals(List.of(1L, 0L), tables.get(1).rows().stream().map(r -> r.matched()).toList(),
+                    "the rebuilt one counts for neither: the name is not unique");
+        }
+    }
     @Test
     void aDecisionTableWithDefaultsCountsTheDefault() {
         DecisionTable table = DecisionTable.builder().with("covRates")
@@ -488,36 +530,65 @@ public class RuleCoverageTest {
     }
 
     @Test
-    void aCombinedWhenConditionIsNotMeasuredAndWarned() {
+    void aCombinedWhenConditionIsMeasured() {
         Condition left = condition((Boolean a) -> a);
         Condition right = condition((Boolean b) -> b);
         RuleFlow<?> flow = RuleFlow.builder().name("covCombined")
                 .when(left.and(right), then -> then.execute(action(() -> {})))
+                .when(left.not(), then -> then.execute(action(() -> {})))
                 .build();
         try (RuleCoverage coverage = RuleCoverage.builder().measure(flow).start()) {
             flow.run(a -> true, b -> true);
+            flow.run(a -> true, b -> false);
 
             CoverageReport report = coverage.snapshot();
-            BranchItem item = branch(flow(report, "covCombined"), "1");
-            assertFalse(item.measured());
-            assertTrue(item.note().contains("combined"), item.note());
-            assertEquals(1, report.getWarnings().size());
-            assertEquals(1, flow(report, "covCombined").steps().get(0).reached());
+            BranchItem and = branch(flow(report, "covCombined"), "1");
+            assertTrue(and.measured());
+            assertEquals(1, and.taken());
+            assertEquals(1, and.notTaken());
+            BranchItem not = branch(flow(report, "covCombined"), "2");
+            assertEquals(0, not.taken(), "not(a) with a true, both runs");
+            assertEquals(2, not.notTaken());
+            assertTrue(report.getWarnings().isEmpty(), report.getWarnings().toString());
         }
     }
 
     @Test
-    void aConditionSharedByTwoStepsIsNotMeasured() {
+    void aConditionSharedByTwoStepsIsMeasuredForEach() {
         Condition shared = condition((Boolean a) -> a);
         RuleFlow<?> flow = RuleFlow.builder().name("covSharedCondition")
                 .when(shared, then -> then.execute(action(() -> {})))
                 .when(shared, then -> then.execute(action(() -> {})))
                 .build();
+        Rule alsoUsesIt = Rule.builder().name("covSharesIt").given(shared).build();
         try (RuleCoverage coverage = RuleCoverage.builder().measure(flow).start()) {
             flow.run(a -> true);
+            alsoUsesIt.run(a -> true);
+            alsoUsesIt.run(a -> false);
 
             FlowItem item = flow(coverage.snapshot(), "covSharedCondition");
-            assertTrue(item.branches().stream().noneMatch(BranchItem::measured), item.branches().toString());
+            assertEquals(List.of(1L, 1L), item.branches().stream().map(BranchItem::taken).toList(),
+                    "each step its own run; the rule's calls are not the steps'");
+            assertEquals(List.of(0L, 0L), item.branches().stream().map(BranchItem::notTaken).toList());
+        }
+    }
+
+    @Test
+    void aWhenOnTheTrueSingletonCountsOnlyItsOwnRuns() {
+        RuleFlow<?> flow = RuleFlow.builder().name("covAlways")
+                .when(Conditions.TRUE(), then -> then.execute(action(() -> {})))
+                .build();
+        Rule plain = Rule.builder().name("covPlain").build();     // its condition is the same Conditions.TRUE()
+        try (RuleCoverage coverage = RuleCoverage.builder().measure(flow).start()) {
+            plain.run(RuleContext.builder().build());
+            plain.run(RuleContext.builder().build());
+
+            BranchItem item = branch(flow(coverage.snapshot(), "covAlways"), "1");
+            assertTrue(item.measured());
+            assertEquals(0, item.taken(), "the flow never ran");
+
+            flow.run(RuleContext.builder().build());
+            assertEquals(1, branch(flow(coverage.snapshot(), "covAlways"), "1").taken());
         }
     }
 

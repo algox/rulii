@@ -19,7 +19,6 @@ package org.rulii.trace.coverage;
 
 import org.rulii.bind.NamedScope;
 import org.rulii.context.RuleContext;
-import org.rulii.model.Runnable;
 import org.rulii.model.condition.Condition;
 import org.rulii.rule.Rule;
 import org.rulii.rule.RuleExecutionStatus;
@@ -30,7 +29,6 @@ import org.rulii.ruleset.RuleSet;
 import org.rulii.ruleset.RuleSetExecutionStatus;
 import org.rulii.trace.CallListener;
 
-import java.util.Collection;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -38,8 +36,8 @@ import java.util.concurrent.atomic.LongAdder;
 
 /**
  * The global listener behind a {@link RuleCoverage}: turns the engine's events into counts on the {@link Plan}.
- * Registered as a call listener when branches are measured (for the {@code onCallEnd} of a when's condition and a
- * for-each's list source), else as a plain listener, so the engine's call path stays as it is.
+ * Registered as a call listener when branches are measured (for {@code onBranch}: the engine names the when or
+ * for-each step and the way it went), else as a plain listener, so the engine's call path stays as it is.
  *
  * <p>Holds no locks and keeps nothing per run: the plan's lookups are read-only and the counters are
  * {@link LongAdder}s. The only per-thread state is a depth, kept while a rule set or flow that is not measured
@@ -85,7 +83,7 @@ final class Collector implements CallListener {
             counter.count(status);
             return;
         }
-        Plan.RowCounter row = plan.rows.get(rule);
+        Plan.RowCounter row = plan.row(rule);
         if (row != null) {
             if (status == RuleExecutionStatus.PASS) row.matched.increment();
             return;
@@ -208,22 +206,14 @@ final class Collector implements CallListener {
         if (plan.flow(ruleFlow) == null) leave();
     }
 
-    // ------------------------------------------------------------------ flow branches (call events)
+    // ------------------------------------------------------------------ flow branches (onBranch)
 
     @Override
-    public void onCallEnd(RuleContext ruleContext, Runnable<?> runnable, Object result, Exception exception) {
-        if (exception != null) return;
-        Plan.BranchCounter branch = plan.whenConditions.get(runnable);
-        if (branch != null) {
-            if (Boolean.TRUE.equals(result)) branch.taken.increment();
-            else branch.notTaken.increment();
-            return;
-        }
-        branch = plan.listSources.get(runnable);
-        if (branch != null) {
-            if (result == null || result instanceof Collection<?> items && items.isEmpty()) branch.notTaken.increment();
-            else if (result instanceof Collection<?>) branch.taken.increment();
-        }
+    public void onBranch(RuleContext ruleContext, RuleFlow<?> ruleFlow, RuleFlowCommand command, boolean taken) {
+        Plan.BranchCounter branch = plan.branchSteps.get(command);
+        if (branch == null) return;
+        if (taken) branch.taken.increment();
+        else branch.notTaken.increment();
     }
 
     // ------------------------------------------------------------------ helpers

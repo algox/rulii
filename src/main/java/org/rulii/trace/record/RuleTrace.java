@@ -200,8 +200,9 @@ public final class RuleTrace {
     }
 
     /**
-     * @return the violations in the context's {@code ruleViolations} binding when the recording ended, copied; null
-     *         when there was no such binding (or no context: a capture).
+     * @return the violations in the context's {@code ruleViolations} binding when the recording ended, copied;
+     *         without one (a validating rule set binds its own, gone with its scope; a capture has no context), the
+     *         violations the recorded rules added, each once, in the order the rules started; null when there are none.
      */
     public List<RuleViolation> getViolations() {
         return violations;

@@ -42,6 +42,8 @@ import java.util.List;
  *             try {
  *                 for (RuleFlowCommand cmd : getBody()) cmd.execute(ctx);
  *                 return;
+ *             } catch (RuleFlowReturn exit) {
+ *                 throw exit;     // an exit step in the body ends the flow: never retry or swallow it
  *             } catch (UnrulyException e) {
  *                 if (i == maxAttempts - 1) throw e;
  *             }

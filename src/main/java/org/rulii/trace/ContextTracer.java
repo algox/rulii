@@ -399,6 +399,19 @@ public final class ContextTracer implements Tracer {
     }
 
     /**
+     * Tells the call listeners a when step has decided, or a for-each step has read its list. See
+     * {@link CallListener#onBranch}.
+     *
+     * @param ruleContext the flow's context.
+     * @param ruleFlow the flow.
+     * @param command the when or for-each step.
+     * @param taken whether the condition held, or the list had items.
+     */
+    public void fireOnBranch(RuleContext ruleContext, RuleFlow<?> ruleFlow, RuleFlowCommand command, boolean taken) {
+        fireCalls(listener -> listener.onBranch(ruleContext, ruleFlow, command, taken));
+    }
+
+    /**
      * Runs a rule, rule set or rule flow between {@link CallListener#onRunStart} and {@link CallListener#onRunEnd}.
      * What the run returns or throws passes through unchanged. Call sites check {@link #hasCallListeners()} first
      * and run directly when it is false, so an unlistened run allocates nothing here.

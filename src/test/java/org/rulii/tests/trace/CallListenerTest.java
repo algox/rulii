@@ -35,6 +35,7 @@ import org.rulii.rule.RuleResult;
 import org.rulii.ruleflow.RuleFlow;
 import org.rulii.ruleflow.command.BindCommand;
 import org.rulii.ruleflow.command.ForEachCommand;
+import org.rulii.ruleflow.command.RuleFlowCommand;
 import org.rulii.ruleset.RuleSet;
 import org.rulii.script.Script;
 import org.rulii.trace.CallListener;
@@ -155,6 +156,11 @@ public class CallListenerTest {
         public void onIterationEnd(RuleContext ruleContext, RuleFlow<?> ruleFlow, ForEachCommand command, int index, Exception exception) {
             events.add("after iteration " + index + " " + ruleContext.getBindings().getValue(command.getElementBindingName())
                     + (exception != null ? " threw " + exception.getMessage() : ""));
+        }
+
+        @Override
+        public void onBranch(RuleContext ruleContext, RuleFlow<?> ruleFlow, RuleFlowCommand command, boolean taken) {
+            events.add("branch " + ruleFlow.getName() + " " + command.getClass().getSimpleName() + " " + taken);
         }
 
         @Override
@@ -472,6 +478,26 @@ public class CallListenerTest {
         assertTrue(recorder.events.get(firstIteration + 1).startsWith("start "), "the body's call follows its iteration");
     }
 
+
+    @Test
+    void aWhenOrForEachStepReportsTheWayItWentOncePerEvaluation() {
+        RuleFlow<RuleContext> flow = RuleFlow.builder().name("ways")
+                .when(condition((Boolean go) -> go), then -> then.execute(action(() -> {})))
+                .forEach(function((List<String> items) -> items), "item", body -> body.execute(action(() -> {})))
+                .build();
+        RuleContext full = RuleContext.builder().build(go -> true, items -> List.of("a", "b"));
+        Recorder recorder = attached(full);
+        flow.run(full);
+        assertEquals(List.of("branch ways WhenCommand true", "branch ways ForEachCommand true"), recorder.starting("branch"),
+                "once each, not once per item");
+        int when = recorder.events.indexOf("branch ways WhenCommand true");
+        assertTrue(recorder.events.get(when - 1).startsWith("end "), "after the condition's call: " + recorder.events);
+
+        RuleContext empty = RuleContext.builder().build(go -> false, items -> List.of());
+        Recorder emptyRecorder = attached(empty);
+        flow.run(empty);
+        assertEquals(List.of("branch ways WhenCommand false", "branch ways ForEachCommand false"), emptyRecorder.starting("branch"));
+    }
     @Test
     void anIterationEndsAfterItsBodyWithItsBindingsStillVisible() {
         RuleFlow<RuleContext> flow = RuleFlow.builder().name("ends")
@@ -489,6 +515,21 @@ public class CallListenerTest {
         assertEquals("iteration 1 b b", recorder.events.get(firstEnd + 1), "the next iteration starts after the end");
     }
 
+
+    @Test
+    void anExitInsideAnIterationIsNotItsFailure() {
+        RuleFlow<Object> flow = RuleFlow.builder().name("exits")
+                .forEach(function(() -> List.of("a", "b", "c")), "item",
+                        body -> body.when(condition((String item) -> item.equals("b")), then -> then.exit(function(() -> "left"))))
+                .build();
+        RuleContext ruleContext = RuleContext.builder().build();
+        Recorder recorder = attached(ruleContext);
+
+        assertEquals("left", flow.run(ruleContext));
+
+        assertEquals(List.of("after iteration 0 a", "after iteration 1 b"), recorder.starting("after iteration"),
+                "the exit ends the iteration and the flow; it is not reported as what the iteration threw");
+    }
     @Test
     void anIterationStoppedByItsStopConditionStillEnds() {
         RuleFlow<RuleContext> flow = RuleFlow.builder().name("stopped")

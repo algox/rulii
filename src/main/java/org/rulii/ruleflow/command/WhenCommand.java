@@ -22,6 +22,7 @@ import org.rulii.model.ScopeDefining;
 import org.rulii.model.condition.Condition;
 import org.rulii.ruleflow.RuleFlowExecutionContext;
 import org.rulii.ruleflow.info.CommandInfo;
+import org.rulii.trace.ContextTracer;
 
 import java.util.Collections;
 import java.util.List;
@@ -84,7 +85,10 @@ public class WhenCommand extends ContainerCommand implements ScopeDefining {
 
     @Override
     public void execute(RuleFlowExecutionContext ctx) {
-        List<RuleFlowCommand> branch = condition.isTrue(ctx.getRuleContext()) ? getBody() : otherwiseBody;
+        boolean taken = condition.isTrue(ctx.getRuleContext());
+        ContextTracer tracer = ctx.getRuleContext().getContextTracer();
+        if (tracer.hasCallListeners()) tracer.fireOnBranch(ctx.getRuleContext(), ctx.getRuleFlow(), this, taken);
+        List<RuleFlowCommand> branch = taken ? getBody() : otherwiseBody;
 
         for (RuleFlowCommand cmd : branch) {
             cmd.execute(ctx);

@@ -24,6 +24,7 @@ import org.rulii.model.UnrulyException;
 import org.rulii.model.condition.Condition;
 import org.rulii.model.function.Function;
 import org.rulii.ruleflow.RuleFlowExecutionContext;
+import org.rulii.ruleflow.RuleFlowReturn;
 import org.rulii.ruleflow.info.CommandInfo;
 import org.rulii.trace.ContextTracer;
 
@@ -65,7 +66,10 @@ public class ForEachCommand extends ContainerCommand implements ScopeDefining {
 
         if (list != null && !(list instanceof Collection)) throw new UnrulyException("listSource must return a Collection.");
         Collection<?> items = (Collection<?>) list;
-        if (items == null || items.isEmpty()) return;
+        boolean taken = items != null && !items.isEmpty();
+        ContextTracer tracer = ctx.getRuleContext().getContextTracer();
+        if (tracer.hasCallListeners()) tracer.fireOnBranch(ctx.getRuleContext(), ctx.getRuleFlow(), this, taken);
+        if (!taken) return;
 
         int index = 0;
         for (Object item : items) {
@@ -76,7 +80,6 @@ public class ForEachCommand extends ContainerCommand implements ScopeDefining {
             try {
                 ctx.getRuleContext().getBindings().bind(elementBindingName, item);
                 ctx.getRuleContext().getBindings().bind(INDEX_BINDING_NAME, index);
-                ContextTracer tracer = ctx.getRuleContext().getContextTracer();
                 if (tracer.hasCallListeners()) {
                     tracer.fireOnIteration(ctx.getRuleContext(), ctx.getRuleFlow(), this, index, item);
                     announced = tracer;     // the end event is owed from here, whatever happens next
@@ -88,6 +91,8 @@ public class ForEachCommand extends ContainerCommand implements ScopeDefining {
 
                 if (stopCondition != null && stopCondition.isTrue(ctx.getRuleContext())) break;
 
+            } catch (RuleFlowReturn exit) {
+                throw exit;                 // an exit from the flow, not a failure of the iteration
             } catch (RuntimeException e) {
                 failure = e;
                 throw e;
