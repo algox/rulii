@@ -257,7 +257,9 @@ public class DecisionTableBuilder {
      * A row: one cell per input column, then one per output column. A cell is text in the cell syntax
      * ({@code "GOLD"}, {@code ">= 1000"}, {@code "[100..1000)"}, {@code "= script"}), a {@link Script}, a
      * {@link Condition} (input) or {@link Function} (output), null (any value; for an output, null), or a value
-     * of the column's type.
+     * of the column's type. A {@link Script}'s return type is set, as {@code Condition.builder().build(script)} and
+     * {@code Function.builder().build(script)} do: {@code Boolean} in an input cell, {@code Object} in an output cell
+     * (a script that already ran keeps the type it was compiled with).
      */
     public DecisionTableBuilder row(Object... cells) {
         return rowWithId(null, null, cells);
@@ -414,11 +416,16 @@ public class DecisionTableBuilder {
     }
 
     private Script<?> inputScript(InputColumn<?> column) {
-        if (column.getExprScript() != null) return column.getExprScript();
+        if (column.getExprScript() != null) {
+            // A value, as a function's script (converted to the column type afterwards).
+            column.getExprScript().setReturnType(Object.class);
+            return column.getExprScript();
+        }
         if (column.getExpr() == null) return null;
         String lang = column.getLanguage() != null ? column.getLanguage() : language;
         try {
-            return lang != null ? Script.builder().build(lang, column.getExpr()) : Script.builder().build(column.getExpr());
+            var builder = lang != null ? Script.builder().with(lang, column.getExpr()) : Script.builder().with(column.getExpr());
+            return builder.returnType(Object.class).build();
         } catch (RuntimeException e) {
             throw new DecisionTableException("Decision table [" + name + "] input [" + column.getName() + "]: its expr ["
                     + column.getExpr() + "] does not compile: " + e.getMessage(), e);

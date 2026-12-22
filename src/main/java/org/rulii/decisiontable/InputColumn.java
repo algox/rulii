@@ -89,7 +89,8 @@ public final class InputColumn<T> {
     }
 
     /**
-     * @param script a script whose result is the value.
+     * @param script a script whose result is the value; its return type is set to {@code Object}, as
+     *               {@code Function.builder().build(script)} does (a script that already ran keeps its type).
      * @return a copy reading the script.
      */
     public InputColumn<T> expr(Script<?> script) {

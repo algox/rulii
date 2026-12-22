@@ -22,6 +22,8 @@ import org.rulii.bind.Bindings;
 import org.rulii.context.RuleContext;
 import org.rulii.decisiontable.Decision;
 import org.rulii.decisiontable.DecisionTable;
+import org.rulii.decisiontable.InputColumn;
+import org.rulii.script.Script;
 
 import java.math.BigDecimal;
 import java.time.Duration;
@@ -205,6 +207,40 @@ class DecisionTableCellTest {
 
         Decision small = table.run(total -> new BigDecimal("50"));
         assertEquals(0, new BigDecimal("0.01").compareTo((BigDecimal) small.get("discount")), "the default script ran in Java too");
+    }
+
+    @Test
+    void javaInputExprsGiveAValue() {
+        // An input's expr is a value, as a function's script: Janino returns its last expression
+        DecisionTable table = DecisionTable.builder().with("JavaExprs")
+                .language("java")
+                .input(InputColumn.of("doubled", Integer.class).expr("ctx.amount * 2"))
+                .input(InputColumn.of("tripled", Integer.class).expr("return ctx.amount * 3;"))
+                .output("band", String.class)
+                .row(">= 10", ">= 15", "big")
+                .row("-", "-", "small")
+                .build();
+
+        assertEquals("big", table.run(amount -> 5).get("band"));
+        assertEquals("small", table.run(amount -> 4).get("band"));
+    }
+
+    @Test
+    void javaScriptsGivenToATableReturnAValue() {
+        // Scripts built by hand carry no return type: the table sets it, as Condition and Function builders do
+        Script<?> expr = Script.builder().build("java", "ctx.amount * 2");
+        Script<?> test = Script.builder().build("java", "ctx.amount > 1");
+        Script<?> value = Script.builder().build("java", "\"over \" + ctx.amount");
+        DecisionTable table = DecisionTable.builder().with("JavaGiven")
+                .language("java")
+                .input(InputColumn.of("doubled", Integer.class).expr(expr))
+                .input("amount", Integer.class)
+                .output("label", String.class)
+                .row(">= 4", test, value)
+                .build();
+
+        assertEquals("over 3", table.run(amount -> 3).get("label"));
+        assertFalse(table.run(amount -> 1).matched());
     }
 
 }

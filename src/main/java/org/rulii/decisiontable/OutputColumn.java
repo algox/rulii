@@ -68,7 +68,8 @@ public final class OutputColumn<T> {
     /**
      * @param defaultValue the value when no row matches: a cell as text ({@code "0"}, {@code "= script"}), a
      *                     {@link org.rulii.script.Script}, a {@link org.rulii.model.function.Function}, or a
-     *                     value of the column's type; null is a default of null.
+     *                     value of the column's type; null is a default of null. A script's return type is set to
+     *                     {@code Object}, as {@code Function.builder().build(script)} does.
      * @return a copy with that default.
      */
     public OutputColumn<T> defaultValue(Object defaultValue) {

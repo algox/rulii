@@ -57,7 +57,10 @@ final class CellParser {
      */
     InputTest input(Object cell, InputColumn<?> column) {
         if (cell == null) return new InputTest.Any();
-        if (cell instanceof Script<?> script) return new InputTest.ScriptTest(script);
+        if (cell instanceof Script<?> script) {
+            script.setReturnType(Boolean.class);    // a test, as a condition's script
+            return new InputTest.ScriptTest(script);
+        }
         if (cell instanceof Condition condition) return new InputTest.ConditionTest(condition);
         if (!(cell instanceof String text)) return new InputTest.Equals(Values.coerce(cell, column.getType(), registry));
 
@@ -124,7 +127,10 @@ final class CellParser {
      */
     OutputValue output(Object cell, OutputColumn<?> column) {
         if (cell == null) return new OutputValue.Literal(null);
-        if (cell instanceof Script<?> script) return new OutputValue.ScriptValue(script);
+        if (cell instanceof Script<?> script) {
+            script.setReturnType(Object.class);     // a value, as a function's script
+            return new OutputValue.ScriptValue(script);
+        }
         if (cell instanceof Function<?> function) return new OutputValue.FunctionValue(function);
         if (!(cell instanceof String text)) return new OutputValue.Literal(Values.coerce(cell, column.getType(), registry));
 
