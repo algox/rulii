@@ -40,7 +40,8 @@ public abstract sealed class TraceNode permits TraceEntry, Call {
     private final List<TraceNode> children = Collections.synchronizedList(new ArrayList<>());
     private TraceNode parent;
     private int depth;
-    private volatile long endNanos = -1;
+    // Elapsed time, never negative (nanoTime itself may be): -1 means not finished.
+    private volatile long durationNanos = -1;
     private volatile Exception exception;
 
     TraceNode(String name, Clock clock) {
@@ -84,15 +85,15 @@ public abstract sealed class TraceNode permits TraceEntry, Call {
      * @return how long it ran; null when it did not finish.
      */
     public Duration getDuration() {
-        long end = endNanos;
-        return end >= 0 ? Duration.ofNanos(end - startNanos) : null;
+        long elapsed = durationNanos;
+        return elapsed >= 0 ? Duration.ofNanos(elapsed) : null;
     }
 
     /**
      * @return whether it finished: its end event arrived before the trace was taken.
      */
     public boolean isFinished() {
-        return endNanos >= 0;
+        return durationNanos >= 0;
     }
 
     /**
@@ -150,7 +151,7 @@ public abstract sealed class TraceNode permits TraceEntry, Call {
     }
 
     void finish() {
-        if (endNanos < 0) endNanos = System.nanoTime();
+        if (durationNanos < 0) durationNanos = System.nanoTime() - startNanos;
     }
 
     /**

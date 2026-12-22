@@ -55,7 +55,7 @@ final class CoverageText {
         if (report.getNotMeasured() > 0) {
             text.append("Not measured: ").append(report.getNotMeasured()).append(report.getNotMeasured() == 1 ? " run" : " runs")
                     .append(" (").append(String.join(", ", report.getNotMeasuredNames()))
-                    .append(report.getNotMeasuredNames().size() == Collector.MAX_NAMES ? ", ..." : "").append(")").append(NL);
+                    .append(report.hasMoreNotMeasuredNames() ? ", ..." : "").append(")").append(NL);
         }
 
         text.append(NL).append("Summary").append(NL);

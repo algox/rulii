@@ -28,7 +28,8 @@ import java.util.List;
  * table: a pipe grid (as a Markdown table is written) or CSV. The first row is the header; every row keeps the line
  * it is on. For tools that take tables in the same form, such as test scenarios.
  * <p>A pipe grid is the first run of lines that start with {@code |}; text before it is ignored (a title in a
- * {@code .md} file), and a Markdown separator row ({@code |---|:--:|}) under the header is skipped. Cells are
+ * {@code .md} file), and a Markdown separator row ({@code |---|:---:|}: at least three dashes per cell, so a row of
+ * lone {@code -} cells is a row) under the header is skipped. Cells are
  * trimmed; {@code \|} is a pipe inside a cell; a closing {@code |} is optional. A line starting with {@code |}
  * after a gap is an error.</p>
  * <p>CSV is RFC 4180: quoted fields with {@code ""} for a quote, line breaks inside quotes allowed. The separator

@@ -135,14 +135,20 @@ public interface ScopedBindings extends Bindings {
      * Pops the working Bindings off the Stack.
      *
      * @return the removed Bindings.
+     * @throws CannotRemoveRootScopeException when only the bottom scope is left (the root; in a fork, the fork's
+     *                                        scope).
      */
     NamedScope removeScope();
 
     /**
-     * Removes the scope with the given name.
+     * Removes the scope with the given name, and every scope above it.
      *
      * @param name scope name.
-     * @return removed Bindings if a match was found; null otherwise.
+     * @return the removed scope.
+     * @throws NoSuchBindingsException when no scope this stack owns has that name (an inherited scope is not its to
+     *                                 remove).
+     * @throws CannotRemoveRootScopeException when the scope is the bottom one (the root; in a fork, the fork's
+     *                                        scope); nothing is removed.
      */
     NamedScope removeScope(String name);
 
@@ -151,6 +157,10 @@ public interface ScopedBindings extends Bindings {
      *
      * @param target removes all scopes including target and above.
      * @return the removed Scope.
+     * @throws NoSuchBindingsException when no scope this stack owns holds the target (an inherited scope is not its
+     *                                 to remove).
+     * @throws CannotRemoveRootScopeException when the target is the bottom scope (the root; in a fork, the fork's
+     *                                        scope); nothing is removed.
      */
     NamedScope removeScope(Bindings target);
 
@@ -158,6 +168,10 @@ public interface ScopedBindings extends Bindings {
      * Pops the working Scope off the Stack till we match our desired target.
      *
      * @param scope removes all scopes including target and above.
+     * @throws NoSuchScopeException when the scope is not one this stack owns (an inherited scope is not its to
+     *                              remove).
+     * @throws CannotRemoveRootScopeException when the scope is the bottom one (the root; in a fork, the fork's
+     *                                        scope); nothing is removed.
      */
     void removeScope(NamedScope scope);
 

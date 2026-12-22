@@ -30,6 +30,10 @@ import java.util.List;
  * in a flow, from Spring, through the registry, asynchronously), and its trace shows each row passing or
  * failing.</p>
  *
+ * <p>Inputs are read when the table starts (in its initializer, after {@code onRuleSetStart}), not checked
+ * beforehand as a rule set's input parameters are: a missing binding fails the run with a
+ * {@link DecisionTableException} naming the input. Declare {@code param(...)} as well to have it checked first.</p>
+ *
  * <pre>{@code
  * DecisionTable table = DecisionTable.builder().with("ShippingDiscount")
  *         .hitPolicy(HitPolicy.FIRST)

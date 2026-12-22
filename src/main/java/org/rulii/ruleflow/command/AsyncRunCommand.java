@@ -116,9 +116,10 @@ public class AsyncRunCommand implements RuleFlowCommand {
         }
 
         CompletableFuture<?> future;
-        // Each stage handed to another thread is carried, so call listeners can tell which run it belongs to
-        // (a no-op when there are none).
-        ContextTracer tracer = ruleContext.getContextTracer();
+        // Each stage handed to another thread is carried through the tracer of the context the work runs in (as
+        // RuleSet.runAsync and RuleFlow.runAsync do), so call listeners can tell which run it belongs to (a no-op
+        // when there are none). With a custom context that is its tracer, not the caller's.
+        ContextTracer tracer = effectiveCtx.getContextTracer();
 
         if (target instanceof AsyncRunnable asyncTarget) {
             future = asyncTarget.runAsync(effectiveCtx);

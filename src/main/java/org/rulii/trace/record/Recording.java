@@ -48,7 +48,8 @@ public final class Recording {
 
     /**
      * Ends the recording and returns what ran while it was on. Work still running is in the trace, marked as not
-     * finished.
+     * finished. Call it on the thread that started the recording (or that owns the context): it reads the context's
+     * bindings, which are not safe to read while another thread runs with them.
      *
      * @return the trace; never null.
      * @throws IllegalStateException when the recording was already stopped.

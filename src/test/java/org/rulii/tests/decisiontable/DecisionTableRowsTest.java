@@ -245,4 +245,42 @@ class DecisionTableRowsTest {
         assertTrue(e.getMessage().contains("column [discount] cell [${gold.discount}]"), e.getMessage());
     }
 
+
+    @Test
+    void aRowsReaderThatFailsGivesADecisionTableException() {
+        java.io.Reader broken = new java.io.Reader() {
+            @Override
+            public int read(char[] buffer, int offset, int length) throws java.io.IOException {
+                throw new java.io.IOException("disk gone");
+            }
+
+            @Override
+            public void close() {
+            }
+        };
+        DecisionTableBuilder builder = DecisionTable.builder().with("T");
+        DecisionTableException e = assertThrows(DecisionTableException.class, () -> builder.rows(broken, "broken.csv"));
+        assertEquals("Decision table [T]: cannot read the rows [broken.csv].", e.getMessage());
+        assertEquals("disk gone", e.getCause().getMessage());
+    }
+
+    @Test
+    void aRowOfLoneDashesIsARowNotTheSeparator() {
+        DecisionTable table = DecisionTable.builder().with("Dashes").hitPolicy(org.rulii.decisiontable.HitPolicy.COLLECT)
+                .input("tier", String.class).output("tag", String.class)
+                .rows("""
+                        | tier | tag |
+                        | -    | -   |
+                        | GOLD | vip |
+                        """)
+                .build();
+        assertEquals(2, table.getRows().size(), "the first data row is all '-': a row matching anything");
+
+        for (String separator : List.of("|---|:---:|", "| --- | --- |", "|:---|---:|")) {
+            DecisionTable withSeparator = DecisionTable.builder().with("Sep").input("tier", String.class)
+                    .output("tag", String.class)
+                    .rows("| tier | tag |\n" + separator + "\n| GOLD | vip |\n").build();
+            assertEquals(1, withSeparator.getRows().size(), separator + " is a separator");
+        }
+    }
 }

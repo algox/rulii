@@ -34,8 +34,10 @@ import java.util.Map;
  * exception and violations.
  *
  * <p>A finished trace holds no context. It keeps the definitions that ran (rules, rule sets, flows, conditions,
- * actions, functions), values as text ({@link RecordedValue}), and the run's bindings and value objects only when the
- * recorder keeps references. {@link #toString()} prints the tree; {@link #toJson()} writes it as JSON.
+ * actions, functions), values as text ({@link RecordedValue}), the run's result object and exception always (they are
+ * what the run gave back: {@code run} returns the trace, not the result), and the run's bindings and other value
+ * objects (a decision table's {@code Decision}) only when the recorder keeps references. {@link #toString()} prints
+ * the tree; {@link #toJson()} writes it as JSON.
  *
  * @author Max Arulananthan
  * @since 2.4
@@ -175,6 +177,8 @@ public final class RuleTrace {
     /**
      * Returns what the run returned: a {@code RuleResult} for a rule, the rule set's or flow's result, a
      * {@code Decision} for a decision table. Null for a capture or an attached recording, and when the run threw.
+     * Kept whether or not the recorder keeps references, and never masked: masking applies to the recorded text
+     * ({@link #getResultValue()}, the printed trace, the JSON).
      *
      * @param <T> the type the caller expects.
      * @return the result, or null.

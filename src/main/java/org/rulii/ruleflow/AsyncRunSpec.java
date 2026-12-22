@@ -84,7 +84,9 @@ public class AsyncRunSpec<SELF extends RuleFlowBuilderTemplate<SELF>> {
      * async task can read all values visible at the time {@code asyncRun} executes, but cannot
      * change them: setting the value of one of the caller's bindings throws. Bindings the task
      * adds and scopes it pushes are its own and never reach the caller, so a rule set or nested
-     * flow runs in this mode as in the others.
+     * flow runs in this mode as in the others. A rule on its own pushes no scope: binding something
+     * new from it throws {@link UnsupportedOperationException}. Run such a rule through a rule set,
+     * or use the default fork mode.
      *
      * @return this spec.
      */

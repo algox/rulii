@@ -193,6 +193,10 @@ public interface CallListener extends RuliiListener {
      * handing thread; whatever this returns is given back to {@link #onTaskStart} and {@link #onTaskEnd} on the
      * thread that runs the work, so a listener can tell which run the work belongs to.
      *
+     * <p>Work announced here is not always started: an executor may reject it, or a continuation may be skipped
+     * after a failure, so a token may never reach {@link #onTaskStart} and {@link #onTaskEnd}. Keep nothing per
+     * token that only those events release.
+     *
      * @param ruleContext the context the work will run in (usually a fork).
      * @return a token for this hand-off; may be null.
      */

@@ -25,7 +25,8 @@ import java.util.List;
  * The first row is the header, naming the columns. Every row keeps the line it is on, for errors.
  *
  * <p>A pipe grid is the first run of lines that start with {@code |}; text before it is ignored (a title in a
- * {@code .md} file), and a Markdown separator row ({@code |---|:--:|}) under the header is skipped. Cells are
+ * {@code .md} file), and a Markdown separator row ({@code |---|:---:|}: at least three dashes per cell, so a row of
+ * lone {@code -} cells is a row) under the header is skipped. Cells are
  * trimmed; {@code \|} is a pipe inside a cell. A line starting with {@code |} after a gap is an error, so a blank
  * line cannot cut a table in two unnoticed.</p>
  *
@@ -98,7 +99,8 @@ final class GridReader {
 
     private static boolean separator(Row row) {
         if (row.cells().isEmpty()) return false;
-        for (String cell : row.cells()) if (!cell.matches(":?-+:?")) return false;
+        // Three dashes at least, as Markdown tables are written (|---|:---:|): a lone "-" is a cell (any value, none).
+        for (String cell : row.cells()) if (!cell.matches(":?-{3,}:?")) return false;
         return true;
     }
 

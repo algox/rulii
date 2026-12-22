@@ -52,7 +52,9 @@ final class CoverageJson {
             json.field(metric.measure().getKey()).open('{');
             json.field("covered").raw(String.valueOf(metric.covered()));
             json.field("total").raw(String.valueOf(metric.total()));
-            json.field("percent").raw(String.format(Locale.ROOT, "%.1f", metric.percent()));
+            // Rounded down, as the text is: short of everything never reads 100.
+            double tenths = metric.total() == 0 ? 100.0 : Math.floorDiv(metric.covered() * 1000L, (long) metric.total()) / 10.0;
+            json.field("percent").raw(String.format(Locale.ROOT, "%.1f", tenths));
             json.close('}');
         }
         json.close('}');

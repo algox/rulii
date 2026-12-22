@@ -17,9 +17,7 @@
  */
 package org.rulii.trace.coverage;
 
-import org.rulii.trace.CallListener;
 import org.rulii.trace.ContextTracer;
-import org.rulii.trace.RuliiListener;
 
 import java.time.Instant;
 
@@ -84,8 +82,8 @@ public final class RuleCoverage implements AutoCloseable {
     }
 
     synchronized RuleCoverage start() {
-        if (collector.plan.branches) ContextTracer.addGlobalListener((CallListener) collector);
-        else ContextTracer.addGlobalListener((RuliiListener) collector);
+        ContextTracer.addGlobalListener(collector);
+        if (collector.plan.branches) ContextTracer.addGlobalListener(collector.branchListener);
         running = true;
         return this;
     }
@@ -118,8 +116,8 @@ public final class RuleCoverage implements AutoCloseable {
      */
     public synchronized CoverageReport stop() {
         if (!running) return last;
-        if (collector.plan.branches) ContextTracer.removeGlobalListener((CallListener) collector);
-        else ContextTracer.removeGlobalListener((RuliiListener) collector);
+        ContextTracer.removeGlobalListener(collector);
+        if (collector.plan.branches) ContextTracer.removeGlobalListener(collector.branchListener);
         running = false;
         last = report();
         return last;

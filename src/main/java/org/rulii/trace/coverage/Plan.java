@@ -164,7 +164,9 @@ final class Plan {
 
     /** Whether runs of this (an excluded thing, or one of its parts) are left out silently. */
     boolean isIgnored(Object runnable, String name) {
-        return ignored.containsKey(runnable) || ignoredNames.contains(name);
+        // Asked only for runs outside the measure. A rebuilt copy of a thing excluded by category or tag carries them.
+        return ignored.containsKey(runnable) || ignoredNames.contains(name)
+                || (!(excludeCategories.isEmpty() && excludeTags.isEmpty()) && categoryOrTag(runnable) != null);
     }
 
     void reset() {
@@ -287,6 +289,7 @@ final class Plan {
             }
         }
         walk(counter, commands, "");
+        if (ruleFlow.getGlobalHandler() != null) walk(counter, ruleFlow.getGlobalHandler().getBody(), "onException.");
     }
 
     /** The flow's when and for-each steps at any depth, and what its steps run. */
@@ -301,9 +304,12 @@ final class Plan {
             } else if (command instanceof ForEachCommand forEach) {
                 flow.branches.add(branch(path, label(command), BranchItem.Kind.FOR_EACH, forEach));
             } else if (command instanceof RunCommand run) {
-                runTarget(flow, path, run.getRunnable(), run.getNameInRegistry());
+                runTarget(flow, path, run.getRunnable(), run.getNameInRegistry(), run.getClassInRegistry());
+                if (run.getExceptionHandler() != null) walk(flow, run.getExceptionHandler().getBody(), path + ".onException.");
             } else if (command instanceof AsyncRunCommand run) {
-                runTarget(flow, path, run.getRunnable(), run.getNameInRegistry());
+                runTarget(flow, path, run.getRunnable(), run.getNameInRegistry(), run.getClassInRegistry());
+                walk(flow, run.getContinuation(), path + ".thenRun.");
+                if (run.getExceptionHandler() != null) walk(flow, run.getExceptionHandler().getBody(), path + ".onException.");
             }
 
             if (command instanceof WhenCommand when) {
@@ -323,53 +329,53 @@ final class Plan {
         return result;
     }
 
-    private void runTarget(FlowCounter flow, String path, Runnable<?> runnable, String nameInRegistry) {
+    private void runTarget(FlowCounter flow, String path, Runnable<?> runnable, String nameInRegistry,
+                           Class<?> classInRegistry) {
         if (runnable != null) {
             if (runnable instanceof Rule || runnable instanceof RuleSet<?> || runnable instanceof RuleFlow<?>) add(runnable);
             return;
         }
-        if (nameInRegistry == null) return;
+        if (nameInRegistry == null && classInRegistry == null) return;
         for (RuleRegistry registry : registries) {
-            Runnable<?> found = registry.get(nameInRegistry);
+            // As the step finds it when it runs: by name, else the rule of the class.
+            Runnable<?> found = nameInRegistry != null ? registry.get(nameInRegistry) : registry.getRule(classInRegistry);
             if (found instanceof Rule || found instanceof RuleSet<?> || found instanceof RuleFlow<?>) {
                 add(found);
                 return;
             }
         }
-        warnings.add("RuleFlow [" + flow.name + "] step [" + path + "] runs [" + nameInRegistry + "] by name; "
+        String target = nameInRegistry != null ? "[" + nameInRegistry + "] by name"
+                : "[" + classInRegistry.getName() + "] by class";
+        warnings.add("RuleFlow [" + flow.name + "] step [" + path + "] runs " + target + "; "
                 + "measure its RuleRegistry to include it.");
     }
 
     private boolean exclude(Object runnable, String name, String kind) {
-        String reason = null;
-        if (excludeNames.contains(name)) {
-            reason = "name";
-        } else if (runnable instanceof Runnable<?> target) {
-            Categorized categorized = RuleRegistry.categorized(target);
-            if (categorized != null) {
-                String category = categorized.getCategory();
-                if (category != null) {
-                    for (String wanted : excludeCategories) {
-                        if (category.equals(wanted) || category.startsWith(wanted + "/")) {
-                            reason = "category " + wanted;
-                            break;
-                        }
-                    }
-                }
-                if (reason == null) {
-                    for (String tag : categorized.getTags()) {
-                        if (excludeTags.contains(tag)) {
-                            reason = "tag " + tag;
-                            break;
-                        }
-                    }
-                }
-            }
-        }
+        boolean byName = excludeNames.contains(name);
+        String reason = byName ? "name" : categoryOrTag(runnable);
         if (reason == null) return false;
         if (ignored.put(runnable, Boolean.TRUE) == null) excluded.add(new ExcludedItem(name, kind, reason));
-        ignoredNames.add(name);
+        // Excluded by name: anything of that name is left out. By category or tag: only what carries it (see isIgnored),
+        // so an unrelated thing of the same name is still counted.
+        if (byName) ignoredNames.add(name);
         return true;
+    }
+
+    /** Why the runnable is excluded by its category or one of its tags; null when it is not. */
+    private String categoryOrTag(Object runnable) {
+        if (!(runnable instanceof Runnable<?> target)) return null;
+        Categorized categorized = RuleRegistry.categorized(target);
+        if (categorized == null) return null;
+        String category = categorized.getCategory();
+        if (category != null) {
+            for (String wanted : excludeCategories) {
+                if (category.equals(wanted) || category.startsWith(wanted + "/")) return "category " + wanted;
+            }
+        }
+        for (String tag : categorized.getTags()) {
+            if (excludeTags.contains(tag)) return "tag " + tag;
+        }
+        return null;
     }
 
     /**

@@ -39,7 +39,6 @@ import org.rulii.validation.ValidationException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.Reader;
-import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -221,6 +220,10 @@ public class DecisionTableBuilder {
      * resolver of their own ({@link org.rulii.script.ScriptProcessorManager#setScriptTextResolver}). rulii-spring
      * uses this to resolve {@code ${key:default}} placeholders in literal cells. A failure names the cell.
      *
+     * <p>The resolved text is read as a cell, as if written there: a value of {@code UK, FR} is a list, {@code -}
+     * is any value and one starting with {@code =} is a script. Escape a placeholder that must stay literal as
+     * {@code \${...}}.
+     *
      * @param cellResolver the rewrite; null (the default) reads the cells as written.
      */
     public DecisionTableBuilder cellResolver(UnaryOperator<String> cellResolver) {
@@ -281,7 +284,7 @@ public class DecisionTableBuilder {
 
     /**
      * Rows as a pipe grid: a header naming the columns (and optionally {@code id} and {@code description}),
-     * then one line per row. A Markdown separator row is skipped.
+     * then one line per row. A Markdown separator row ({@code |---|---|}, at least three dashes per cell) is skipped.
      */
     public DecisionTableBuilder rows(String grid) {
         return rows(grid, null, 1);
@@ -309,7 +312,8 @@ public class DecisionTableBuilder {
         try (reader) {
             for (int n; (n = reader.read(buffer)) > 0; ) text.append(buffer, 0, n);
         } catch (IOException e) {
-            throw new UncheckedIOException("Cannot read the rows of decision table [" + name + "] from [" + source + "]", e);
+            throw new DecisionTableException("Decision table [" + name + "]: cannot read the rows"
+                    + (source != null ? " [" + source + "]" : "") + ".", e);
         }
         rowSources.add(new TextRows(text.toString(), source, 1, isCsv(source)));
         return this;
@@ -328,7 +332,7 @@ public class DecisionTableBuilder {
             try (in) {
                 rowSources.add(new TextRows(new String(in.readAllBytes(), StandardCharsets.UTF_8), location, 1, isCsv(location)));
             } catch (IOException e) {
-                throw new UncheckedIOException("Cannot read the rows of decision table [" + name + "] from [" + location + "]", e);
+                throw new DecisionTableException("Decision table [" + name + "]: cannot read the rows file [" + location + "].", e);
             }
             return this;
         }
@@ -369,6 +373,16 @@ public class DecisionTableBuilder {
             }
         }
         if (rows.isEmpty()) throw new DecisionTableException("Decision table [" + name + "] has no rows.");
+        // A row runs as the rule <table>_<id>, or <table>_row<n> without an id: an id must not take another row's name.
+        Map<String, DecisionRow> byRuleName = new HashMap<>();
+        for (DecisionRow row : rows) {
+            DecisionRow other = byRuleName.putIfAbsent(row.getRuleName(), row);
+            if (other != null) {
+                throw new DecisionTableException("Decision table [" + name + "]: rows " + other.getNumber() + " and "
+                        + row.getNumber() + " both run as the rule [" + row.getRuleName() + "]: give the row without an id"
+                        + " one, or pick an id other than row<n>.");
+            }
+        }
 
         List<OutputValue> defaults = new ArrayList<>(outputs.size());
         boolean hasDefaults = false;

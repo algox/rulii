@@ -205,7 +205,8 @@ public final class CoverageReport {
 
     /**
      * Runs of rules, rule sets and rule flows outside the measure (and not excluded). The rules run inside such a
-     * rule set or flow are not counted again.
+     * rule set or flow are not counted again. The count is approximate when work is handed to other threads: rules a
+     * not-measured rule set or flow runs on another thread may be counted one by one.
      *
      * @return how many.
      */
@@ -215,7 +216,13 @@ public final class CoverageReport {
 
     /** @return the names of some of what ran outside the measure (at most ten), sorted. */
     public List<String> getNotMeasuredNames() {
-        return notMeasuredNames;
+        return notMeasuredNames.size() > Collector.MAX_NAMES ? notMeasuredNames.subList(0, Collector.MAX_NAMES)
+                : notMeasuredNames;
+    }
+
+    /** Whether more ran outside the measure than {@link #getNotMeasuredNames()} names. */
+    boolean hasMoreNotMeasuredNames() {
+        return notMeasuredNames.size() > Collector.MAX_NAMES;
     }
 
     /** @return the measured rules (decision table rows are in {@link #getTables()}), in order. */

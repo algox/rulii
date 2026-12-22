@@ -275,6 +275,29 @@ public class RuleCoverageTest {
         }
     }
 
+
+    @Test
+    void aMemberThatThrowsCountsAnErrorOnItsSet() {
+        Rule thrower = Rule.builder().name("covThrower").given(condition((Integer age) -> {
+            if (age < 0) throw new IllegalStateException("negative");
+            return true;
+        })).build();
+        RuleSet<?> first = RuleSet.builder().with("covFirstSet").rule(passing("covLead")).rule(thrower).build();
+        RuleSet<?> second = RuleSet.builder().with("covSecondSet").rule(thrower).build();
+        try (RuleCoverage coverage = RuleCoverage.builder().measure(first, second).start()) {
+            assertThrows(UnrulyException.class, () -> first.run(age -> -1));
+            second.run(age -> 5);
+
+            CoverageReport report = coverage.snapshot();
+            MemberItem inFirst = report.getRuleSets().get(0).members().get(1);
+            assertEquals(1, inFirst.errors(), "the member that threw");
+            assertEquals(1, inFirst.runs());
+            MemberItem inSecond = report.getRuleSets().get(1).members().get(0);
+            assertEquals(0, inSecond.errors(), "the same rule in the other set did not fail there");
+            assertEquals(1, inSecond.passed());
+            assertEquals(1, rule(report, "covThrower").errors(), "the rule's own count: once, not twice");
+        }
+    }
     @Test
     void aRuleInTwoSetsCountsItsTotalAndEachSetApart() {
         Rule shared = adult("covShared");
@@ -613,6 +636,98 @@ public class RuleCoverageTest {
 
     // ------------------------------------------------------------------ registry, exclusions, not measured
 
+
+    @Test
+    void stepsInContinuationsAndHandlersAreMeasured() {
+        Rule boom = Rule.builder().name("covBoom").given(condition(() -> { throw new IllegalStateException("boom"); })).build();
+        Rule fallback = Rule.builder().name("covFallback").given(condition(() -> true)).build();
+        Rule later = Rule.builder().name("covLater").given(condition(() -> true)).build();
+        RuleFlow<?> flow = RuleFlow.builder().name("covHandled")
+                .asyncRun(later, spec -> spec.as("f").thenRun("r",
+                        then -> then.when(condition((Boolean go) -> go), b -> b.execute(action(() -> {})))))
+                .awaitAll("f")
+                .run(boom, spec -> spec.onException(Exception.class, h -> h.run(fallback)))
+                .build();
+        try (RuleCoverage coverage = RuleCoverage.builder().measure(flow).start()) {
+            flow.run(go -> true);
+
+            CoverageReport report = coverage.snapshot();
+            FlowItem item = flow(report, "covHandled");
+            BranchItem inContinuation = branch(item, "1.thenRun.1");
+            assertEquals(1, inContinuation.taken(), item.branches().toString());
+            assertEquals(1, rule(report, "covFallback").runs(), "a rule run only from a step's handler is measured");
+            assertEquals(0, report.getNotMeasured(), report.getNotMeasuredNames().toString());
+        }
+    }
+
+    @Test
+    void theGlobalHandlersStepsAreMeasured() {
+        Rule boom = Rule.builder().name("covBoom2").given(condition(() -> { throw new IllegalStateException("boom"); })).build();
+        RuleFlow<?> flow = RuleFlow.builder().name("covGlobal")
+                .run(boom)
+                .onException(Exception.class, h -> h.when(condition((Boolean go) -> go), b -> b.execute(action(() -> {}))))
+                .build();
+        try (RuleCoverage coverage = RuleCoverage.builder().measure(flow).start()) {
+            flow.run(go -> false);
+
+            BranchItem inHandler = branch(flow(coverage.snapshot(), "covGlobal"), "onException.1");
+            assertEquals(1, inHandler.notTaken());
+        }
+    }
+
+    @Test
+    void aStepRunningARuleByClassIsWarnedOfWithoutItsRegistry() {
+        RuleFlow<?> flow = RuleFlow.builder().name("covByClass").run(ClassRule.class).build();
+        try (RuleCoverage coverage = RuleCoverage.builder().measure(flow).start()) {
+            List<String> warnings = coverage.snapshot().getWarnings();
+            assertEquals(1, warnings.size(), warnings.toString());
+            assertTrue(warnings.get(0).contains("runs [" + ClassRule.class.getName() + "] by class; measure its RuleRegistry"),
+                    warnings.get(0));
+        }
+    }
+
+    @Test
+    void theJsonPercentIsRoundedDownAsTheTextIs() {
+        List<Rule> rules = new java.util.ArrayList<>();
+        for (int i = 0; i < 2000; i++) rules.add(passing("covMany" + i));
+        try (RuleCoverage coverage = RuleCoverage.builder().measure(rules.toArray(new Rule[0])).start()) {
+            for (int i = 0; i < 1999; i++) rules.get(i).run(RuleContext.builder().build());
+
+            CoverageReport report = coverage.snapshot();
+            String json = report.toJson();
+            assertTrue(json.contains("\"covered\":1999,\"total\":2000,\"percent\":99.9"), json.substring(0, 400));
+            assertTrue(report.toString().contains("99%"), "the text floors too");
+        }
+    }
+
+    @Test
+    void exactlyTenNamesAreNotFollowedByDots() {
+        Rule measured = passing("covMeasuredOne");
+        try (RuleCoverage coverage = RuleCoverage.builder().measure(measured).start()) {
+            for (int i = 0; i < 10; i++) passing("covOutside" + i).run(RuleContext.builder().build());
+            assertFalse(coverage.snapshot().toString().contains(", ..."), coverage.snapshot().toString());
+
+            passing("covOutside10").run(RuleContext.builder().build());
+            CoverageReport report = coverage.snapshot();
+            assertTrue(report.toString().contains(", ..."), report.toString());
+            assertEquals(10, report.getNotMeasuredNames().size(), "still ten names at most");
+        }
+    }
+
+    @Test
+    void excludingByTagLeavesOutOnlyWhatCarriesTheTag() {
+        Rule audit = Rule.builder().name("covTagged").tags("monitoring").given(condition(() -> true)).build();
+        RuleRegistry registry = RuleRegistry.builder().register(audit).build();
+        try (RuleCoverage coverage = RuleCoverage.builder().measure(registry).excludeTags("monitoring").start()) {
+            Rule.builder().name("covTagged").tags("monitoring").given(condition(() -> true)).build()
+                    .run(RuleContext.builder().build());     // a rebuilt copy: still excluded
+            assertEquals(0, coverage.snapshot().getNotMeasured());
+
+            Rule.builder().name("covTagged").given(condition(() -> true)).build()
+                    .run(RuleContext.builder().build());     // same name, no tag: not the excluded rule
+            assertEquals(1, coverage.snapshot().getNotMeasured(), "an unrelated rule of the same name is counted");
+        }
+    }
     @Test
     void aRegistryIsMeasuredWithExclusionsAndRunsByName() {
         Rule audit = Rule.builder().name("covAudit").tags("monitoring").given(condition(() -> true)).build();

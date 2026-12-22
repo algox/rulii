@@ -56,7 +56,9 @@ import java.util.function.Supplier;
  *
  * <p>A context wraps the tracer it is given in one of these (see {@link #wrap(Tracer)}), so
  * {@code ruleContext.getTracer()} returns this wrapper, not the object that was passed in. Adding and removing
- * listeners through it reaches the delegate; {@link #getDelegate()} returns the delegate itself.
+ * listeners through it reaches the delegate; {@link #getDelegate()} returns the delegate itself. A custom tracer
+ * that decorates another should decorate {@code getDelegate()}, not {@code getTracer()}: the wrapper tells the
+ * global listeners, so decorating it tells them twice.
  *
  * <h2>Global listeners</h2>
  *
@@ -117,29 +119,35 @@ public final class ContextTracer implements Tracer {
      * Registers a listener for the rule, rule set and rule flow events of every run in the JVM.
      *
      * <p>As with {@link Tracer#addListener(RuliiListener)}, Java picks the overload by the argument's static type:
-     * pass the listener as a {@code RuliiListener} to register it for all three kinds of event.
+     * pass the listener as a {@code RuliiListener} to register it for all three kinds of event. A
+     * {@link CallListener} is registered as one, as {@link #addGlobalListener(CallListener)} does, whatever its
+     * declared type.
      *
      * @param listener the listener; must not be null and must be thread-safe.
      */
     public static void addGlobalListener(RuliiListener listener) {
         Assert.notNull(listener, "listener cannot be null.");
+        if (listener instanceof CallListener callListener) GlobalListeners.add(callListener);
         GlobalListeners.add((RuleListener) listener);
         GlobalListeners.add((RuleSetListener) listener);
         GlobalListeners.add((RuleFlowListener) listener);
     }
 
     /**
-     * Removes a listener registered with {@link #addGlobalListener(RuliiListener)} from all three kinds of event.
+     * Removes a listener registered with {@link #addGlobalListener(RuliiListener)} from all three kinds of event,
+     * and a {@link CallListener} from the call events too, whatever its declared type (left there, it would keep
+     * every call in the JVM on the traced path).
      *
      * @param listener the listener; must not be null.
      * @return true if it was registered for any of them.
      */
     public static boolean removeGlobalListener(RuliiListener listener) {
         Assert.notNull(listener, "listener cannot be null.");
+        boolean calls = listener instanceof CallListener callListener && GlobalListeners.remove(callListener);
         boolean rules = GlobalListeners.remove((RuleListener) listener);
         boolean ruleSets = GlobalListeners.remove((RuleSetListener) listener);
         boolean ruleFlows = GlobalListeners.remove((RuleFlowListener) listener);
-        return rules || ruleSets || ruleFlows;
+        return rules || ruleSets || ruleFlows || calls;
     }
 
     /**
@@ -214,9 +222,7 @@ public final class ContextTracer implements Tracer {
      * @param listener the listener; must not be null and must be thread-safe.
      */
     public static void addGlobalListener(CallListener listener) {
-        Assert.notNull(listener, "listener cannot be null.");
-        GlobalListeners.add(listener);
-        addGlobalListener((RuliiListener) listener);
+        addGlobalListener((RuliiListener) listener);    // which registers a call listener as one
     }
 
     /**
@@ -226,10 +232,7 @@ public final class ContextTracer implements Tracer {
      * @return true if it was registered for any event.
      */
     public static boolean removeGlobalListener(CallListener listener) {
-        Assert.notNull(listener, "listener cannot be null.");
-        boolean calls = GlobalListeners.remove(listener);
-        boolean others = removeGlobalListener((RuliiListener) listener);
-        return calls || others;
+        return removeGlobalListener((RuliiListener) listener);    // which removes a call listener as one
     }
 
     /**
@@ -578,14 +581,27 @@ public final class ContextTracer implements Tracer {
         return delegate;
     }
 
+    /**
+     * {@inheritDoc}
+     *
+     * <p>A {@link CallListener} is registered as one ({@link #addCallListener}), so it hears the call events too:
+     * added as a plain listener it would never hear a call.
+     */
     @Override
     public void addListener(RuliiListener listener) {
-        delegate.addListener(listener);
+        if (listener instanceof CallListener callListener) addCallListener(callListener);
+        else delegate.addListener(listener);
     }
 
+    /**
+     * {@inheritDoc}
+     *
+     * <p>A {@link CallListener} is removed as one too ({@link #removeCallListener}).
+     */
     @Override
     public boolean removeListener(RuliiListener listener) {
-        return delegate.removeListener(listener);
+        boolean calls = listener instanceof CallListener callListener && removeCallListener(callListener);
+        return delegate.removeListener(listener) || calls;
     }
 
     @Override

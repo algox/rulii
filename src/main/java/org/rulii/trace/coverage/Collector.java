@@ -28,7 +28,9 @@ import org.rulii.ruleflow.command.RuleFlowCommand;
 import org.rulii.ruleset.RuleSet;
 import org.rulii.ruleset.RuleSetExecutionStatus;
 import org.rulii.trace.CallListener;
+import org.rulii.trace.RuliiListener;
 
+import java.util.ArrayDeque;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -36,17 +38,19 @@ import java.util.concurrent.atomic.LongAdder;
 
 /**
  * The global listener behind a {@link RuleCoverage}: turns the engine's events into counts on the {@link Plan}.
- * Registered as a call listener when branches are measured (for {@code onBranch}: the engine names the when or
- * for-each step and the way it went), else as a plain listener, so the engine's call path stays as it is.
+ * A plain listener; the way flow steps went is heard by {@link #branchListener}, a separate call listener registered
+ * only when branches are measured ({@code onBranch}: the engine names the when or for-each step and the way it went),
+ * so with branches off the engine's call path stays as it is.
  *
  * <p>Holds no locks and keeps nothing per run: the plan's lookups are read-only and the counters are
  * {@link LongAdder}s. The only per-thread state is a depth, kept while a rule set or flow that is not measured
- * runs, so the rules inside it are not counted as "not measured" one by one.
+ * runs, so the rules inside it are not counted as "not measured" one by one, and the rule sets running, so a rule
+ * that throws (and never reaches {@code onRuleSetRuleRun}) is counted as an error of its set's member.
  *
  * @author Max Arulananthan
  * @since 2.4
  */
-final class Collector implements CallListener {
+final class Collector implements RuliiListener {
 
     static final int MAX_NAMES = 10;
 
@@ -59,6 +63,10 @@ final class Collector implements CallListener {
     private final Set<RuleSetExecutionStatus> failing = ConcurrentHashMap.newKeySet();
     /** How deep this thread is inside rule sets and flows that are not measured. */
     private final ThreadLocal<int[]> outside = ThreadLocal.withInitial(() -> new int[1]);
+    /** The rule sets (and tables) running on this thread, innermost first: a measured one, else {@link #NOT_MEASURED}. */
+    private final ThreadLocal<ArrayDeque<Plan.SetCounter>> running = ThreadLocal.withInitial(ArrayDeque::new);
+    /** Stands for a running rule set or table that has no members to count: one not measured, or a table. */
+    private static final Plan.SetCounter NOT_MEASURED = new Plan.SetCounter("");
 
     Collector(Plan plan) {
         super();
@@ -78,6 +86,12 @@ final class Collector implements CallListener {
     public void onRuleEnd(Rule rule, RuleResult result) {
         runsSeen.increment();
         RuleExecutionStatus status = result != null ? result.status() : RuleExecutionStatus.ERROR;
+        if (status == RuleExecutionStatus.ERROR) {
+            // A rule that throws never reaches onRuleSetRuleRun: count it on the member of the set running it.
+            Plan.SetCounter set = running.get().peek();
+            Plan.MemberCounter member = set != null ? set.member(rule) : null;
+            if (member != null) member.count(status);
+        }
         Plan.RuleCounter counter = plan.rule(rule);
         if (counter != null) {
             counter.count(status);
@@ -98,6 +112,7 @@ final class Collector implements CallListener {
     public void onRuleSetStart(RuleSet<?> ruleSet, NamedScope ruleSetScope) {
         runsSeen.increment();
         Plan.SetCounter set = plan.set(ruleSet);
+        running.get().push(set != null ? set : NOT_MEASURED);
         if (set != null) {
             set.runs.increment();
             return;
@@ -134,6 +149,7 @@ final class Collector implements CallListener {
 
     @Override
     public void onRuleSetEnd(RuleSet<?> ruleSet, NamedScope ruleSetScope, RuleSetExecutionStatus status) {
+        running.get().poll();       // null-safe: a run that started before the coverage did
         boolean failed = status != null && !failing.isEmpty() && failing.remove(status);
         Plan.SetCounter set = plan.set(ruleSet);
         if (set != null) {
@@ -208,13 +224,16 @@ final class Collector implements CallListener {
 
     // ------------------------------------------------------------------ flow branches (onBranch)
 
-    @Override
-    public void onBranch(RuleContext ruleContext, RuleFlow<?> ruleFlow, RuleFlowCommand command, boolean taken) {
-        Plan.BranchCounter branch = plan.branchSteps.get(command);
-        if (branch == null) return;
-        if (taken) branch.taken.increment();
-        else branch.notTaken.increment();
-    }
+    /** Hears the way a flow's when and for-each steps went; registered (as a call listener) only with branches on. */
+    final CallListener branchListener = new CallListener() {
+        @Override
+        public void onBranch(RuleContext ruleContext, RuleFlow<?> ruleFlow, RuleFlowCommand command, boolean taken) {
+            Plan.BranchCounter branch = plan.branchSteps.get(command);
+            if (branch == null) return;
+            if (taken) branch.taken.increment();
+            else branch.notTaken.increment();
+        }
+    };
 
     // ------------------------------------------------------------------ helpers
 
@@ -225,10 +244,11 @@ final class Collector implements CallListener {
 
     private void notMeasured(String name) {
         notMeasured.increment();
-        if (name != null && notMeasuredNames.size() < MAX_NAMES) notMeasuredNames.add(name);
+        // One more than shown, so the report can tell "these and more" from "exactly these".
+        if (name != null && notMeasuredNames.size() <= MAX_NAMES) notMeasuredNames.add(name);
     }
 
     List<String> notMeasuredNames() {
-        return notMeasuredNames.stream().sorted().limit(MAX_NAMES).toList();
+        return notMeasuredNames.stream().sorted().limit(MAX_NAMES + 1).toList();
     }
 }

@@ -40,6 +40,7 @@ import org.rulii.ruleset.RuleSet;
 import org.rulii.script.Script;
 import org.rulii.trace.CallListener;
 import org.rulii.trace.ContextTracer;
+import org.rulii.trace.RuliiListener;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -298,6 +299,32 @@ public class CallListenerTest {
         assertEquals(1, recorder.starting("rule").size(), "removed: nothing more");
     }
 
+
+    @Test
+    void aCallListenerAddedAsAPlainListenerHearsCallsToo() {
+        RuleContext ruleContext = RuleContext.builder().build(age -> 21, name -> "Ada");
+        Recorder recorder = new Recorder();
+        ruleContext.getContextTracer().addListener(recorder);      // the RuliiListener overload
+        adult().run(ruleContext);
+
+        assertTrue(recorder.events.contains("start apply [21]"), recorder.events.toString());
+        assertEquals(1, recorder.events.stream().filter("rule adult"::equals).count(), "rule events once, not twice");
+
+        assertTrue(ruleContext.getContextTracer().removeListener(recorder));
+        assertFalse(ruleContext.getContextTracer().hasCallListeners());
+    }
+
+    @Test
+    void aGlobalCallListenerRemovedAsAPlainListenerLeavesTheCallPath() {
+        RuliiListener plain = new Recorder();
+        ContextTracer.addGlobalListener(plain);
+        registered.add((CallListener) plain);
+        assertTrue(RuleContext.builder().build().getContextTracer().hasCallListeners(), "added as a call listener");
+
+        assertTrue(ContextTracer.removeGlobalListener(plain));
+        assertFalse(RuleContext.builder().build().getContextTracer().hasCallListeners(),
+                "no call listener left: the JVM is off the traced path");
+    }
     @Test
     void aGlobalListenerHearsEveryContextUntilRemoved() {
         Recorder recorder = global();
@@ -365,6 +392,18 @@ public class CallListenerTest {
         assertTrue(readsAt >= 0 && recorder.events.get(readsAt + 1).startsWith("end "), "reads come before the call's end");
     }
 
+
+    @Test
+    void aJavaScriptsFirstRunReportsOnlyWhatItRead() {
+        // Janino compiles on the first run: the names it looks up to compile (both branches) are not reads.
+        Function<Object> pick = Function.builder().build(Script.builder().build("java", "ctx.flag ? ctx.a : ctx.b"));
+        for (int run = 1; run <= 2; run++) {
+            RuleContext ruleContext = RuleContext.builder().build(flag -> true, a -> 1, b -> 2);
+            Recorder recorder = attached(ruleContext);
+            assertEquals(1, pick.run(ruleContext));
+            assertEquals(List.of("flag", "a"), List.copyOf(recorder.reads.get(0).keySet()), "run " + run);
+        }
+    }
     @Test
     void aScriptStillWritesWhileRecording() {
         scriptWrites("js", "ctx.counter = ctx.counter + 1;");
@@ -763,6 +802,27 @@ public class CallListenerTest {
         assertTrue(recorder.events.contains("rule adult"));
     }
 
+
+    @Test
+    void anAsyncRunStepWithItsOwnContextCarriesThroughThatContext() {
+        Rule rule = adult();
+        RuleContext custom = RuleContext.builder().build(age -> 30, name -> "Bea");
+        RuleFlow<RuleContext> flow = RuleFlow.builder().name("customFlow")
+                .asyncRun(rule, spec -> spec.as("f1").withContext(custom))
+                .awaitAll("f1")
+                .build();
+        RuleContext caller = RuleContext.builder().build(age -> 21, name -> "Ada");
+        Recorder callerRecorder = attached(caller);
+        Recorder workRecorder = attached(custom);
+
+        flow.run(caller);
+
+        // as RuleSet.runAsync: the hand-off is told to the tracer of the context the work runs in
+        assertEquals(2, workRecorder.handOffThreads.size(), workRecorder.startedTokens.toString());
+        assertEquals(workRecorder.startedTokens.stream().sorted().toList(), workRecorder.endedTokens.stream().sorted().toList());
+        assertTrue(workRecorder.events.contains("rule adult"), "and it sees the work itself");
+        assertTrue(callerRecorder.handOffThreads.isEmpty(), "not the caller's, which never sees the work");
+    }
     @Test
     void handOffsReachGlobalListenersToo() throws Exception {
         Recorder recorder = global();

@@ -223,7 +223,9 @@ public class RuleContext implements Immutator<RuleContext> {
     /**
      * Returns the tracer used to record rule execution events: a {@link ContextTracer} wrapping the tracer this
      * context was given, which tells that tracer first and then any global listeners. Listeners added through it
-     * reach the given tracer; {@link ContextTracer#getDelegate()} returns the given tracer itself.
+     * reach the given tracer; {@link ContextTracer#getDelegate()} returns the given tracer itself. A custom tracer
+     * that decorates another should decorate {@code getDelegate()}, not this: the wrapper tells the global listeners,
+     * so decorating it tells them twice.
      *
      * @return the tracer; never null.
      */

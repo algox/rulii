@@ -18,6 +18,8 @@
 package org.rulii.script.janino;
 
 import org.codehaus.janino.ScriptEvaluator;
+import org.rulii.bind.Bindings;
+import org.rulii.bind.ReadRecordingBindings;
 import org.rulii.context.RuleContext;
 import org.rulii.lib.spring.util.Assert;
 import org.rulii.model.UnrulyException;
@@ -114,7 +116,11 @@ public class JaninoScriptProcessor implements ScriptProcessor {
 
                     if (evaluator == null) {
                         JaninoScriptCompiler compiler = new JaninoScriptCompiler(languageName, bindingsName);
-                        evaluator = compiler.compile(jitScript.getScript(), ruleContext.getBindings(), jitScript.getReturnType());
+                        // Compile against the bindings themselves: the types looked up to compile are not reads of the
+                        // script, and a read-recording view (when someone listens) would report them as reads.
+                        Bindings compileWith = ruleContext.getBindings() instanceof ReadRecordingBindings recording
+                                ? recording.getDelegate() : ruleContext.getBindings();
+                        evaluator = compiler.compile(jitScript.getScript(), compileWith, jitScript.getReturnType());
                         jitScript.setEvaluator(evaluator);
                     }
                 }

@@ -303,4 +303,18 @@ class DecisionTableBuildTest {
                 .input("d", java.time.LocalDate.class).output("y", String.class)
                 .row("> +999999999-12-31", "never").row("-", "any").build());
     }
+
+    @Test
+    void anIdCannotTakeAnotherRowsRuleName() {
+        DecisionTableException e = assertThrows(DecisionTableException.class, () -> DecisionTable.builder().with("T")
+                .input("n", Integer.class).output("d", String.class)
+                .rowWithId("row2", null, "> 0", "pos")
+                .row("<= 0", "neg")
+                .build());
+        assertEquals("Decision table [T]: rows 1 and 2 both run as the rule [T_row2]: give the row without an id one,"
+                + " or pick an id other than row<n>.", e.getMessage());
+
+        assertDoesNotThrow(() -> DecisionTable.builder().with("T").input("n", Integer.class).output("d", String.class)
+                .rowWithId("row7", null, "> 0", "pos").row("<= 0", "neg").build(), "row7 takes no row's name here");
+    }
 }
