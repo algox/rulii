@@ -40,6 +40,8 @@ import org.rulii.ruleflow.command.RunCommand;
 import org.rulii.ruleflow.command.WhenCommand;
 import org.rulii.ruleflow.info.CommandInfo;
 import org.rulii.ruleset.RuleSet;
+import org.rulii.validation.ValidationRule;
+import org.rulii.validation.ValueValidationRule;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -55,8 +57,8 @@ import java.util.stream.Collectors;
 /**
  * What a {@link RuleCoverage} measures, worked out once when it starts: every measured rule, rule set, decision
  * table and rule flow with its counters, and lookups from the objects the engine's events carry to those counters
- * (by identity, then by a name only one measured thing has). Never changed after it is built, so any thread may
- * read it; only the counters change.
+ * (by identity, then by a name only one measured thing has; a validation rule by identity only). Never changed after
+ * it is built, so any thread may read it; only the counters change.
  *
  * @author Max Arulananthan
  * @since 2.4
@@ -117,6 +119,7 @@ final class Plan {
 
         labelRules();
         uniqueNames(ruleOrder, c -> c.name, rulesByName);
+        rulesByName.values().removeIf(c -> c.identityOnly);
         uniqueNames(setOrder, c -> c.name, setsByName);
         uniqueNames(tableOrder, c -> c.name, tablesByName);
         uniqueNames(flowOrder, c -> c.name, flowsByName);
@@ -132,7 +135,7 @@ final class Plan {
 
     RuleCounter rule(Rule rule) {
         RuleCounter result = rules.get(rule);
-        return result != null ? result : rulesByName.get(rule.getName());
+        return result != null || identityOnly(rule) ? result : rulesByName.get(rule.getName());
     }
 
     SetCounter set(RuleSet<?> ruleSet) {
@@ -177,7 +180,7 @@ final class Plan {
         RuleCounter result = rules.get(rule);
         if (result == null) {
             if (exclude(rule, rule.getName(), "rule")) return null;
-            result = sameRule(rule);
+            result = identityOnly(rule) ? null : sameRule(rule);
             if (result == null) {
                 result = new RuleCounter(rule);
                 ruleOrder.add(result);
@@ -199,6 +202,21 @@ final class Plan {
         return null;
     }
 
+    /**
+     * A validation rule is the configuration it was built with (the value, its limits, its message): neither its name
+     * nor its class tells two apart, so it is matched by identity only.
+     */
+    private static boolean identityOnly(Rule rule) {
+        Object target = rule.getTarget();
+        return target instanceof ValidationRule;
+    }
+
+    /** The binding a validation rule checks, for its label; null for any other rule. */
+    private static String valueName(Rule rule) {
+        Object target = rule.getTarget();
+        return target instanceof ValueValidationRule value ? value.getValueName() : null;
+    }
+
     private void addSet(RuleSet<?> ruleSet) {
         if (seen.put(ruleSet, Boolean.TRUE) != null) return;
         if (exclude(ruleSet, ruleSet.getName(), "ruleSet")) {
@@ -210,12 +228,14 @@ final class Plan {
             for (Rule rule : ruleSet.getRules()) {
                 if (counter.members.containsKey(rule)) continue;
                 if (addRule(rule, ruleSet.getName()) == null) continue;
-                MemberCounter member = new MemberCounter(rule.getName(), ruleSet.getName() + "." + rule.getName());
+                MemberCounter member = new MemberCounter(rule.getName(),
+                        ruleSet.getName() + "." + rule.getName() + valueLabel(valueName(rule)), identityOnly(rule));
                 counter.members.put(rule, member);
                 counter.memberOrder.add(member);
             }
         }
         uniqueNames(counter.memberOrder, m -> m.ruleName, counter.membersByName);
+        counter.membersByName.values().removeIf(m -> m.identityOnly);
         sets.put(ruleSet, counter);
         setOrder.add(counter);
     }
@@ -362,13 +382,18 @@ final class Plan {
         return true;
     }
 
-    /** {@code Set.rule} for a rule of exactly one measured set; else its name. Two rules sharing a name are warned of. */
+    /**
+     * {@code Set.rule} for a rule of exactly one measured set; else its name. A validation rule adds the value it
+     * checks: {@code Set.notNullValidationRule(email)}. Two rules sharing a name are warned of, unless all of them
+     * are validation rules (the built-in validators all share a name per kind).
+     */
     private void labelRules() {
         Map<String, List<RuleCounter>> byName = ruleOrder.stream()
                 .collect(Collectors.groupingBy(c -> c.name, LinkedHashMap::new, Collectors.toList()));
         for (List<RuleCounter> same : byName.values()) {
             for (RuleCounter counter : same) {
-                counter.label = counter.sets.size() == 1 ? counter.sets.get(0) + "." + counter.name : counter.name;
+                counter.label = (counter.sets.size() == 1 ? counter.sets.get(0) + "." + counter.name : counter.name)
+                        + valueLabel(counter.valueName);
             }
             if (same.size() < 2) continue;
             Set<String> labels = new LinkedHashSet<>();
@@ -377,9 +402,14 @@ final class Plan {
                 for (int n = 2; !labels.add(label); n++) label = counter.label + "#" + n;
                 counter.label = label;
             }
+            if (same.stream().allMatch(c -> c.identityOnly)) continue;
             warnings.add("Different rules are named [" + same.get(0).name + "]; they are reported apart as "
                     + same.stream().map(c -> c.label).collect(Collectors.joining(", ")) + ".");
         }
+    }
+
+    private static String valueLabel(String valueName) {
+        return valueName == null ? "" : "(" + valueName + ")";
     }
 
     private static <T> void uniqueNames(List<T> counters, java.util.function.Function<T, String> name,
@@ -454,6 +484,8 @@ final class Plan {
         final String name;
         final boolean inline;
         final Class<?> ruleClass;
+        final boolean identityOnly;
+        final String valueName;
         final boolean hasThen;
         final boolean hasOtherwise;
         final List<String> sets = new ArrayList<>();
@@ -469,6 +501,8 @@ final class Plan {
             this.name = rule.getName();
             this.inline = rule.getDefinition().isInline();
             this.ruleClass = rule.getDefinition().getRuleClass();
+            this.identityOnly = identityOnly(rule);
+            this.valueName = valueName(rule);
             this.hasThen = rule.getActions() != null && !rule.getActions().isEmpty();
             this.hasOtherwise = rule.getOtherwiseAction() != null;
             this.label = name;
@@ -496,16 +530,18 @@ final class Plan {
     static final class MemberCounter {
         final String ruleName;
         final String label;
+        final boolean identityOnly;
         final LongAdder runs = new LongAdder();
         final LongAdder passed = new LongAdder();
         final LongAdder failed = new LongAdder();
         final LongAdder skipped = new LongAdder();
         final LongAdder errors = new LongAdder();
 
-        MemberCounter(String ruleName, String label) {
+        MemberCounter(String ruleName, String label, boolean identityOnly) {
             super();
             this.ruleName = ruleName;
             this.label = label;
+            this.identityOnly = identityOnly;
         }
 
         void count(RuleExecutionStatus status) {
@@ -543,7 +579,7 @@ final class Plan {
 
         MemberCounter member(Rule rule) {
             MemberCounter result = members.get(rule);
-            return result != null ? result : membersByName.get(rule.getName());
+            return result != null || identityOnly(rule) ? result : membersByName.get(rule.getName());
         }
 
         void reset() {

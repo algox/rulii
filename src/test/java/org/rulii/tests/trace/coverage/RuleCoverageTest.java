@@ -47,6 +47,7 @@ import org.rulii.trace.record.RuleTrace;
 import org.rulii.trace.record.TraceListener;
 import org.rulii.trace.record.TraceRecorder;
 import org.rulii.trace.record.TraceWatch;
+import org.rulii.validation.rules.Validators;
 
 import java.util.List;
 import java.util.concurrent.TimeUnit;
@@ -61,6 +62,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.rulii.model.action.Actions.action;
 import static org.rulii.model.condition.Conditions.condition;
 import static org.rulii.model.function.Functions.function;
+import static org.rulii.validation.rules.Validators.binding;
 
 /**
  * Tests for {@link RuleCoverage}: what each measure counts, what is left out, and that it runs beside the trace
@@ -199,6 +201,48 @@ public class RuleCoverageTest {
             assertEquals(0, rule(report, "covRight.covTwin").runs());
             assertEquals(1, report.getWarnings().size());
             assertTrue(report.getWarnings().get(0).contains("covLeft.covTwin, covRight.covTwin"), report.getWarnings().toString());
+        }
+    }
+
+    @Test
+    void validatorsOfOneKindAreKeptApartByTheirValue() {
+        Rule email = Validators.notNull(binding("covEmail")).build();
+        Rule name = Validators.notNull(binding("covName")).build();
+        Rule unrelated = Validators.notNull(binding("covOther")).build();
+        RuleSet<?> set = RuleSet.builder().with("covSignup").rule(email).rule(name).build();
+        try (RuleCoverage coverage = RuleCoverage.builder().measure(set).start()) {
+            email.run(covEmail -> "a@b.c");
+            unrelated.run(covOther -> "x");
+
+            CoverageReport report = coverage.snapshot();
+            assertEquals(2, report.getRules().size(), report.getRules().toString());
+            assertEquals(1, rule(report, "covSignup.notNullValidationRule(covEmail)").runs());
+            assertEquals(0, rule(report, "covSignup.notNullValidationRule(covName)").runs());
+            assertEquals(1, report.getMetric(Measure.RULES_RAN).covered());
+            assertEquals(2, report.getMetric(Measure.RULES_RAN).total());
+            assertEquals(List.of("covSignup.notNullValidationRule(covName)"), report.getMissing(Measure.RULES_RAN));
+            assertEquals(List.of("covSignup.notNullValidationRule(covEmail)", "covSignup.notNullValidationRule(covName)"),
+                    report.getRuleSets().get(0).members().stream().map(MemberItem::label).toList());
+            assertEquals(1, report.getNotMeasured());
+            assertTrue(report.getWarnings().isEmpty(), report.getWarnings().toString());
+        }
+    }
+
+    @Test
+    void aValidatorIsNeverCountedByItsName() {
+        Rule measured = Validators.notNull(binding("covEmail")).build();
+        Rule unrelated = Validators.notNull(binding("covOther")).build();
+        RuleSet<?> set = RuleSet.builder().with("covOnlyEmail").rule(measured).build();
+        RuleSet<?> rebuilt = RuleSet.builder().with("covOnlyEmail").rule(unrelated).build();
+        try (RuleCoverage coverage = RuleCoverage.builder().measure(set).start()) {
+            unrelated.run(covOther -> "x");
+            rebuilt.run(covOther -> "x");
+
+            CoverageReport report = coverage.snapshot();
+            assertEquals(0, rule(report, "covOnlyEmail.notNullValidationRule(covEmail)").runs());
+            assertEquals(1, report.getRuleSets().get(0).runs());
+            assertEquals(0, report.getRuleSets().get(0).members().get(0).runs());
+            assertEquals(List.of("notNullValidationRule"), report.getNotMeasuredNames());
         }
     }
 

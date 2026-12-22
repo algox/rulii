@@ -39,7 +39,9 @@ import java.time.Instant;
  * when it starts: rule sets bring their rules, decision tables their rows, rule flows their steps and what they
  * run. A run of anything else is counted once as "not measured" (with the first few names), so memory stays
  * bounded however much runs. Runs are matched to what is measured by identity, then by a name only one measured
- * thing has (so a rule built again from the same class is still counted).
+ * thing has (so a rule built again from the same class is still counted). A validation rule is matched by identity
+ * only: the built-in validators share a name and a class whatever they check, so a validator built again counts as
+ * "not measured". Its label names the value it checks: {@code Signup.notNullValidationRule(email)}.
  *
  * <p>It listens through {@link ContextTracer#addGlobalListener global listeners} and keeps counters only, never a
  * trace, so it runs on any thread, beside a {@link org.rulii.trace.record.TraceRecorder} recording or watch and
