@@ -20,6 +20,8 @@ package org.rulii.bind;
 import org.rulii.lib.spring.util.Assert;
 import org.rulii.model.Immutator;
 
+import java.util.concurrent.atomic.AtomicLong;
+
 /**
  * The `NamedScope` class represents a named scope along with its associated bindings.
  * A scope is a container for variables and functions that can be accessed within a specific context.
@@ -30,6 +32,9 @@ import org.rulii.model.Immutator;
  *
  */
 public class NamedScope implements Immutator<NamedScope> {
+
+    private static final AtomicLong GENERATED_IDS = new AtomicLong();
+
     private final String name;
     private final Bindings bindings;
 
@@ -47,6 +52,18 @@ public class NamedScope implements Immutator<NamedScope> {
         Assert.notNull(bindings, "bindings cannot be null");
         this.name = name;
         this.bindings = bindings;
+    }
+
+    /**
+     * The next number for a scope name the engine generates ({@code <ruleSet>-scope-<n>}, {@code run-scope-<n>} ...).
+     * One counter serves every kind of generated scope, so two generated names never meet on one stack
+     * ({@link ScopedBindings#addScope(String)} refuses a name already there).
+     *
+     * @return a number unique in the JVM.
+     * @since 2.4
+     */
+    public static long nextGeneratedId() {
+        return GENERATED_IDS.incrementAndGet();
     }
 
     public String getName() {

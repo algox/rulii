@@ -31,7 +31,6 @@ import org.rulii.ruleflow.RuleFlowExecutionContext;
 import org.rulii.ruleflow.info.CommandInfo;
 
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Immutable pipeline command that invokes a {@link Runnable} (Rule, RuleSet, RuleFlow, or
@@ -46,9 +45,6 @@ import java.util.concurrent.atomic.AtomicLong;
  * @since 2.0
  */
 public class RunCommand implements RuleFlowCommand {
-
-    // A counter, not a random UUID: unique within the JVM, which is all a scope name has to be, at a fraction of the cost.
-    private static final AtomicLong SCOPE_COUNTER = new AtomicLong();
 
     private final Runnable<?> runnable;
     private final String nameInRegistry;
@@ -199,6 +195,6 @@ public class RunCommand implements RuleFlowCommand {
     }
 
     protected String getScopeName() {
-        return "run-scope-" + SCOPE_COUNTER.incrementAndGet();
+        return "run-scope-" + NamedScope.nextGeneratedId();
     }
 }

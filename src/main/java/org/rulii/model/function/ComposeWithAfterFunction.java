@@ -23,8 +23,6 @@ import org.rulii.lib.spring.util.Assert;
 import org.rulii.model.ExpressionInfo;
 import org.rulii.model.UnrulyException;
 
-import java.util.concurrent.atomic.AtomicLong;
-
 /**
  * Represents a composed function that applies a "after" function to the result
  * of the main function.
@@ -37,9 +35,6 @@ import java.util.concurrent.atomic.AtomicLong;
  *
  */
 public class ComposeWithAfterFunction<V, T> implements Function<T> {
-
-    // A counter, not a random UUID: unique within the JVM, which is all a scope name has to be, at a fraction of the cost.
-    private static final AtomicLong SCOPE_COUNTER = new AtomicLong();
 
     private final Function<V> mainFunction;
     private final String resultBindingName;
@@ -65,7 +60,7 @@ public class ComposeWithAfterFunction<V, T> implements Function<T> {
      */
     @Override
     public T run(RuleContext ruleContext) throws UnrulyException {
-        NamedScope scope = ruleContext.getBindings().addScope(getName() + "-" + SCOPE_COUNTER.incrementAndGet());
+        NamedScope scope = ruleContext.getBindings().addScope(getName() + "-" + NamedScope.nextGeneratedId());
 
         try {
             V value = mainFunction.apply(ruleContext);

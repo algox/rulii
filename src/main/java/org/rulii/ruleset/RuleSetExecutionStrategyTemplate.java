@@ -31,7 +31,6 @@ import org.rulii.model.UnrulyException;
 import org.rulii.trace.ContextTracer;
 
 import java.util.List;
-import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * An abstract class representing a template for executing a rule set.
@@ -43,8 +42,6 @@ import java.util.concurrent.atomic.AtomicLong;
  *
  */
 public abstract class RuleSetExecutionStrategyTemplate<T> implements RuleSetExecutionStrategy<T> {
-
-    private static final AtomicLong SCOPE_COUNTER = new AtomicLong();
 
     private static final Log logger = LogFactory.getLog(RuleSetExecutionStrategyTemplate.class);
 
@@ -193,7 +190,7 @@ public abstract class RuleSetExecutionStrategyTemplate<T> implements RuleSetExec
     protected String getRuleSetScopeName(RuleSet<?> ruleSet) {
         Assert.notNull(ruleSet, "ruleSet cannot be null.");
         // A counter, not a UUID: unique within the JVM, which is all a scope name has to be, at a fraction of the cost.
-        return ruleSet.getName() + "-scope-" + SCOPE_COUNTER.incrementAndGet();
+        return ruleSet.getName() + "-scope-" + NamedScope.nextGeneratedId();
     }
 
     /**

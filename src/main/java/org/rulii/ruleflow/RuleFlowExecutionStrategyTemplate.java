@@ -31,7 +31,6 @@ import org.rulii.model.UnrulyException;
 import org.rulii.trace.ContextTracer;
 
 import java.util.List;
-import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Abstract base for {@link RuleFlowExecutionStrategy} implementations.
@@ -45,8 +44,6 @@ import java.util.concurrent.atomic.AtomicLong;
  * @since 2.0
  */
 public abstract class RuleFlowExecutionStrategyTemplate<T> implements RuleFlowExecutionStrategy<T> {
-
-    private static final AtomicLong SCOPE_COUNTER = new AtomicLong();
 
     private static final Log LOGGER = LogFactory.getLog(RuleFlowExecutionStrategyTemplate.class);
 
@@ -213,7 +210,7 @@ public abstract class RuleFlowExecutionStrategyTemplate<T> implements RuleFlowEx
      */
     protected String getFlowScopeName(RuleFlow<?> ruleFlow) {
         // A counter, not a UUID: unique within the JVM, which is all a scope name has to be, at a fraction of the cost.
-        return ruleFlow.getName() + "-scope-" + SCOPE_COUNTER.incrementAndGet();
+        return ruleFlow.getName() + "-scope-" + NamedScope.nextGeneratedId();
     }
 
     /**

@@ -32,7 +32,6 @@ import org.rulii.trace.ContextTracer;
 
 import java.util.Collections;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutorService;
@@ -72,9 +71,6 @@ import java.util.concurrent.ExecutorService;
  * @since 2.0
  */
 public class AsyncRunCommand implements RuleFlowCommand {
-
-    // A counter, not a random UUID: unique within the JVM, which is all a scope name has to be, at a fraction of the cost.
-    private static final AtomicLong SCOPE_COUNTER = new AtomicLong();
 
     private final Runnable<?> runnable;
     private final String nameInRegistry;
@@ -151,7 +147,7 @@ public class AsyncRunCommand implements RuleFlowCommand {
     }
 
     private Object runContinuation(Object result, RuleContext effectiveCtx, RuleFlowExecutionContext continuationCtx) {
-        NamedScope scope = effectiveCtx.getBindings().addScope("asyncRun-then-" + SCOPE_COUNTER.incrementAndGet());
+        NamedScope scope = effectiveCtx.getBindings().addScope("asyncRun-then-" + NamedScope.nextGeneratedId());
 
         try {
             effectiveCtx.getBindings().bind(continuationResultBindingName, result);

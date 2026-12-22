@@ -28,7 +28,6 @@ import org.rulii.ruleflow.info.CommandInfo;
 import org.rulii.trace.ContextTracer;
 
 import java.util.Collection;
-import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Pipeline command that iterates a collection and executes the body commands for each element.
@@ -44,9 +43,6 @@ import java.util.concurrent.atomic.AtomicLong;
  * @since 2.0
  */
 public class ForEachCommand extends ContainerCommand implements ScopeDefining {
-
-    // A counter, not a random UUID: unique within the JVM, which is all a scope name has to be, at a fraction of the cost.
-    private static final AtomicLong SCOPE_COUNTER = new AtomicLong();
 
     public static final String INDEX_BINDING_NAME = "index";
 
@@ -138,6 +134,6 @@ public class ForEachCommand extends ContainerCommand implements ScopeDefining {
     }
 
     protected String getScopeName(int index) {
-        return "forEach-scope-" + SCOPE_COUNTER.incrementAndGet() + "-" + index;
+        return "forEach-scope-" + NamedScope.nextGeneratedId() + "-" + index;
     }
 }
