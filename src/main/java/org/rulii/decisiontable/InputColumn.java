@@ -61,7 +61,8 @@ public final class InputColumn<T> {
     /**
      * A column reading the binding of its own name.
      *
-     * @param name the column's name.
+     * @param name the column's name: a binding name while the table runs (letters, digits, _ and $, not starting with
+     *             a digit), not a reserved one; checked when the table is built.
      * @param type the column's type.
      * @param <T>  the column's type.
      * @return the column.

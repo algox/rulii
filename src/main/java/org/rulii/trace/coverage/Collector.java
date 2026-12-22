@@ -145,9 +145,13 @@ final class Collector implements CallListener {
         }
         Plan.TableCounter table = plan.table(ruleSet);
         if (table != null) {
+            // A failed run is an error, the table's own failures included (no match under ERROR, two matches under
+            // UNIQUE); when every row was tried and none matched, it is a no match as well.
             if (failed) table.errors.increment();
-            else if (status != null && !status.isPreConditionCheck()) table.skipped.increment();
-            else if (status != null && !status.isAnyPass()) {
+            if (status == null) return;
+            if (!status.isPreConditionCheck()) {
+                if (!failed) table.skipped.increment();
+            } else if (!status.isAnyPass() && (!failed || status.size() == table.rows.size())) {
                 if (table.hasDefault) table.defaultUsed.increment();
                 else table.noMatch.increment();
             }

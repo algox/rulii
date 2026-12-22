@@ -166,6 +166,9 @@ final class TableAnalyzer {
     /** An ordered type: disjoint intervals in order, and whether null is matched. */
     record Intervals(List<Interval> intervals, boolean withNull, Class<?> type) implements CellSet {
 
+        /** An interval holding no value, of any type (dropped by {@link #make}). */
+        private static final Interval EMPTY = new Interval(0, false, 0, false);
+
         static Intervals of(InputTest test, Class<?> type) {
             if (test instanceof InputTest.Any) return all(type);
             if (test instanceof InputTest.IsNull) return new Intervals(List.of(), true, type);
@@ -206,7 +209,9 @@ final class TableAnalyzer {
                 Interval i = discrete(interval, type);
                 if (!i.isEmpty()) closed.add(i);
             }
-            closed.sort(Comparator.comparing(Interval::low, (a, b) -> a == null ? (b == null ? 0 : -1) : b == null ? 1 : Values.compare(a, b)));
+            // On equal low ends the inclusive one first ([5.. before (5..), so the merge keeps the end.
+            closed.sort(Comparator.comparing(Interval::low, (Object a, Object b) -> a == null ? (b == null ? 0 : -1) : b == null ? 1 : Values.compare(a, b))
+                    .thenComparing(i -> !i.lowInclusive()));
 
             List<Interval> merged = new ArrayList<>();
             for (Interval next : closed) {
@@ -224,9 +229,11 @@ final class TableAnalyzer {
                 }
                 boolean nextHigher = last.high() != null && (next.high() == null || Values.compare(next.high(), last.high()) > 0
                         || (Values.compare(next.high(), last.high()) == 0 && next.highInclusive()));
+                boolean sameLow = last.low() != null && next.low() != null && Values.compare(next.low(), last.low()) == 0;
+                boolean lowInclusive = last.lowInclusive() || (sameLow && next.lowInclusive());
                 merged.set(merged.size() - 1, nextHigher
-                        ? new Interval(last.low(), last.lowInclusive(), next.high(), next.highInclusive())
-                        : last);
+                        ? new Interval(last.low(), lowInclusive, next.high(), next.highInclusive())
+                        : new Interval(last.low(), lowInclusive, last.high(), last.highInclusive()));
             }
             return new Intervals(List.copyOf(merged), withNull, type);
         }
@@ -239,10 +246,12 @@ final class TableAnalyzer {
             boolean highInclusive = interval.highInclusive();
             if (low != null && !lowInclusive) {
                 low = step(low, 1);
+                if (low == null) return EMPTY;                  // > MAX matches nothing
                 lowInclusive = true;
             }
             if (high != null && !highInclusive) {
                 high = step(high, -1);
+                if (high == null) return EMPTY;                 // < MIN matches nothing
                 highInclusive = true;
             }
             return new Interval(low, lowInclusive, high, highInclusive);
@@ -253,13 +262,15 @@ final class TableAnalyzer {
                     || type == BigInteger.class || type == LocalDate.class;
         }
 
+        /** The next value up ({@code by} 1) or down (-1); null past the type's limit, where there is none. */
         private static Object step(Object value, int by) {
-            if (value instanceof Integer v) return v + by;
-            if (value instanceof Long v) return v + by;
-            if (value instanceof Short v) return (short) (v + by);
-            if (value instanceof Byte v) return (byte) (v + by);
+            boolean up = by > 0;
+            if (value instanceof Integer v) return v == (up ? Integer.MAX_VALUE : Integer.MIN_VALUE) ? null : v + by;
+            if (value instanceof Long v) return v == (up ? Long.MAX_VALUE : Long.MIN_VALUE) ? null : v + by;
+            if (value instanceof Short v) return v == (up ? Short.MAX_VALUE : Short.MIN_VALUE) ? null : (Object) (short) (v + by);
+            if (value instanceof Byte v) return v == (up ? Byte.MAX_VALUE : Byte.MIN_VALUE) ? null : (Object) (byte) (v + by);
             if (value instanceof BigInteger v) return v.add(BigInteger.valueOf(by));
-            if (value instanceof LocalDate v) return v.plusDays(by);
+            if (value instanceof LocalDate v) return v.equals(up ? LocalDate.MAX : LocalDate.MIN) ? null : v.plusDays(by);
             return value;
         }
 

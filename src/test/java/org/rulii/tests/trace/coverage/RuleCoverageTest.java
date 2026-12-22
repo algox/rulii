@@ -22,6 +22,8 @@ import org.rulii.annotation.Given;
 import org.rulii.bind.Bindings;
 import org.rulii.context.RuleContext;
 import org.rulii.decisiontable.DecisionTable;
+import org.rulii.decisiontable.DecisionTableException;
+import org.rulii.decisiontable.InputColumn;
 import org.rulii.decisiontable.NoMatchPolicy;
 import org.rulii.decisiontable.OutputColumn;
 import org.rulii.model.UnrulyException;
@@ -344,6 +346,23 @@ public class RuleCoverageTest {
     }
 
     @Test
+    void aTableThatCannotReadItsInputsIsAnErrorOnly() {
+        DecisionTable table = DecisionTable.builder().with("covNeedsTier")
+                .input(InputColumn.of("tier", String.class).binding("customerTier"))
+                .output("discount", Integer.class).row("GOLD", "20").build();
+        try (RuleCoverage coverage = RuleCoverage.builder().measure(table).start()) {
+            table.run(customerTier -> "GOLD");
+            assertThrows(DecisionTableException.class, () -> table.run(RuleContext.builder().build()));
+
+            TableItem item = coverage.snapshot().getTables().get(0);
+            assertEquals(2, item.runs());
+            assertEquals(1, item.errors(), "the failed run is an error");
+            assertEquals(0, item.noMatch(), "no row was tried, so it is not a no match");
+            assertEquals(0, item.skipped());
+        }
+    }
+
+    @Test
     void aDecisionTableWithDefaultsCountsTheDefault() {
         DecisionTable table = DecisionTable.builder().with("covRates")
                 .input("tier", String.class)
@@ -363,7 +382,7 @@ public class RuleCoverageTest {
     }
 
     @Test
-    void aNoMatchUnderTheErrorPolicyIsCountedAsANoMatch() {
+    void aNoMatchUnderTheErrorPolicyIsAnErrorAndANoMatch() {
         DecisionTable table = DecisionTable.builder().with("covStrict").noMatch(NoMatchPolicy.ERROR)
                 .input("x", Integer.class).output("y", Integer.class)
                 .row("> 1", "1")
@@ -374,8 +393,8 @@ public class RuleCoverageTest {
 
             TableItem item = coverage.snapshot().getTables().get(0);
             assertEquals(2, item.runs());
-            assertEquals(1, item.noMatch(), "the table's own failure is counted as what happened");
-            assertEquals(0, item.errors());
+            assertEquals(1, item.noMatch(), "every row was tried and none matched");
+            assertEquals(1, item.errors(), "the run failed: an error, the table's own failures included");
             assertEquals(1, item.rows().get(0).matched());
         }
     }

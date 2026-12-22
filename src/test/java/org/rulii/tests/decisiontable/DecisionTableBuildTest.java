@@ -223,4 +223,84 @@ class DecisionTableBuildTest {
         assertDoesNotThrow(() -> DecisionTable.builder().with("C").hitPolicy(HitPolicy.COLLECT)
                 .input("n", Integer.class).output("d", String.class).row("-", "a").row("-", "b").build());
     }
+
+    @Test
+    void aBuilderBuildsAgainAsItStands() {
+        DecisionTableBuilder builder = DecisionTable.builder().with("Again").hitPolicy(HitPolicy.COLLECT)
+                .description("built twice").tags("a")
+                .input("n", Integer.class).output("d", String.class).row("> 0", "pos").row("> 5", "big");
+        DecisionTable first = builder.build();
+        DecisionTable second = builder.build();
+        assertEquals(2, second.getRules().size(), "the rows once");
+        assertEquals(2, second.run(n -> 10).size(), "each row matches once");
+        assertEquals(2, first.run(n -> 10).size());
+        assertEquals("built twice", second.getDescription());
+
+        DecisionTableBuilder unique = DecisionTable.builder().with("AgainUnique").hitPolicy(HitPolicy.UNIQUE)
+                .input("n", Integer.class).output("d", String.class).row("> 0", "pos").row("<= 0", "neg");
+        unique.build();
+        assertEquals("pos", unique.build().run(n -> 3).get("d"), "a second UNIQUE build still has one match");
+
+        DecisionTableBuilder changed = DecisionTable.builder().with("AgainChanged")
+                .input("n", Integer.class).output("d", String.class).row("> 0", "pos").row("> 5", "big");
+        assertEquals(1, changed.build().run(n -> 10).size(), "FIRST stops at the first match");
+        assertEquals(2, changed.hitPolicy(HitPolicy.COLLECT).build().run(n -> 10).size(),
+                "the second build has the hit policy as it stands, not FIRST's stop condition");
+    }
+
+    @Test
+    void aRuleSetSettingIsCheckedWhenItIsGiven() {
+        assertThrows(IllegalArgumentException.class, () -> DecisionTable.builder().with("Checked").preCondition(null));
+    }
+
+    @Test
+    void anInputColumnIsNamedAsABinding() {
+        DecisionTableException spaced = assertThrows(DecisionTableException.class, () -> DecisionTable.builder()
+                .with("Named").input("order total", Integer.class).output("band", String.class)
+                .row("> 10", "big").build());
+        assertEquals("Decision table [Named] input [order total]: an input column is a binding while the table runs, so "
+                + "its name must be a name: letters, digits, _ and $, not starting with a digit.", spaced.getMessage());
+
+        assertThrows(DecisionTableException.class, () -> DecisionTable.builder().with("Named")
+                .input("2ndTier", Integer.class).output("band", String.class).row("-", "any").build());
+
+        DecisionTableException reserved = assertThrows(DecisionTableException.class, () -> DecisionTable.builder()
+                .with("Named").input("ruleContext", Integer.class).output("band", String.class).row("-", "any").build());
+        assertEquals("Decision table [Named] input [ruleContext]: [ruleContext] is a reserved binding name.",
+                reserved.getMessage());
+
+        DecisionTable outputs = DecisionTable.builder().with("Named").language("java").input("total", Integer.class)
+                .output("order band", String.class).row("> 10", "= \"big\"").build();
+        assertEquals("big", outputs.run(total -> 20).get("order band"), "an output is never bound: any name");
+    }
+
+    @Test
+    void aValueAndItsExclusiveBoundAreKeptApart() {
+        // not(> 5, 5) is "< 5": the merge used to drop the 5, so the rows seemed to overlap on 5
+        DecisionTable decimals = DecisionTable.builder().with("U").hitPolicy(HitPolicy.UNIQUE)
+                .input("x", BigDecimal.class).output("y", String.class)
+                .row("not(> 5, 5)", "below").row("5", "five").build();
+        assertEquals("five", decimals.run(x -> new BigDecimal("5")).get("y"));
+        assertEquals("below", decimals.run(x -> new BigDecimal("4.5")).get("y"));
+
+        assertDoesNotThrow(() -> DecisionTable.builder().with("U").hitPolicy(HitPolicy.UNIQUE)
+                .input("s", String.class).output("y", String.class)
+                .row("not(> \"m\", \"m\")", "before").row("\"m\"", "m").build());
+        assertThrows(DecisionTableException.class, () -> DecisionTable.builder().with("U").hitPolicy(HitPolicy.UNIQUE)
+                .input("x", BigDecimal.class).output("y", String.class)
+                .row("not(> 5)", "upTo").row("5", "five").build(), "a real overlap is still found");
+    }
+
+    @Test
+    void anExclusiveBoundAtATypesLimitMatchesNothing() {
+        assertDoesNotThrow(() -> DecisionTable.builder().with("U").hitPolicy(HitPolicy.UNIQUE)
+                .input("n", Integer.class).output("y", String.class)
+                .row("> 2147483647", "never").row(">= 0", "any").build());
+        assertDoesNotThrow(() -> DecisionTable.builder().with("U").hitPolicy(HitPolicy.UNIQUE)
+                .input("n", Long.class).output("y", String.class)
+                .row("< -9223372036854775808", "never").row("<= 0", "any").build());
+        assertDoesNotThrow(() -> DecisionTable.builder().with("U").hitPolicy(HitPolicy.UNIQUE)
+                .input("d", java.time.LocalDate.class).output("y", String.class)
+                .row("> +999999999-12-31", "never").row("-", "any").build());
+    }
 }

@@ -25,10 +25,12 @@ import java.util.List;
  * @param name the table's name.
  * @param runs how many times it ran.
  * @param skipped how many runs its pre-condition skipped.
- * @param errors how many runs ended in an error the engine reported (a failure its error handler passed on); the
- *               table's own failures are counted as what happened instead: a run with no match under
- *               {@code NoMatchPolicy.ERROR} is a no match, one with two matches under UNIQUE counts both rows.
- * @param noMatch how many runs no row matched in and the table had no defaults (whatever its no-match policy).
+ * @param errors how many runs ended in an error (a failure its error handler passed on), the table's own included:
+ *               a run with no match under {@code NoMatchPolicy.ERROR} is an error and a no match, one with two
+ *               matches under UNIQUE is an error and counts both rows, one that could not read its inputs is an
+ *               error only.
+ * @param noMatch how many runs tried every row, no row matched and the table had no defaults (whatever its no-match
+ *                policy).
  * @param defaultUsed how many runs no row matched in and the table's defaults were the decision.
  * @param hasDefault whether the table has defaults (under any hit policy but COLLECT).
  * @param rows its rows, in order.

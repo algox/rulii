@@ -17,8 +17,10 @@
  */
 package org.rulii.decisiontable;
 
+import org.rulii.bind.ReservedBindings;
 import org.rulii.context.RuleContext;
 import org.rulii.convert.ConverterRegistry;
+import org.rulii.lib.spring.core.NestedExceptionUtils;
 import org.rulii.lib.spring.util.Assert;
 import org.rulii.model.SourceDefinition;
 import org.rulii.model.UnrulyException;
@@ -31,6 +33,7 @@ import org.rulii.ruleset.RuleSetBuilder;
 import org.rulii.ruleset.RuleSetConditions;
 import org.rulii.ruleset.RuleSetExecutionStatus;
 import org.rulii.script.Script;
+import org.rulii.util.RuleUtils;
 import org.rulii.validation.ValidationException;
 
 import java.io.IOException;
@@ -50,6 +53,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
 
 import static org.rulii.model.action.Actions.action;
@@ -80,7 +84,9 @@ public class DecisionTableBuilder {
     private record TextRows(String text, String source, int firstLine, boolean csv) { }
 
     private final String name;
+    // Checks each rule set setting at once; never built: every build starts from a fresh builder (see settings).
     private final RuleSetBuilder ruleSet;
+    private final List<Consumer<RuleSetBuilder>> settings = new ArrayList<>();
     private final List<InputColumn<?>> inputs = new ArrayList<>();
     private final List<OutputColumn<?>> outputs = new ArrayList<>();
     private final List<Object> rowSources = new ArrayList<>();
@@ -100,65 +106,63 @@ public class DecisionTableBuilder {
         this.ruleSet = RuleSet.builder().with(name);
     }
 
-    public DecisionTableBuilder description(String description) {
-        ruleSet.description(description);
+    /** Checks a rule set setting now and keeps it, to apply to the rule set each build starts from. */
+    private DecisionTableBuilder set(Consumer<RuleSetBuilder> setting) {
+        setting.accept(ruleSet);
+        settings.add(setting);
         return this;
+    }
+
+    public DecisionTableBuilder description(String description) {
+        return set(b -> b.description(description));
     }
 
     public DecisionTableBuilder category(String category) {
-        ruleSet.category(category);
-        return this;
+        return set(b -> b.category(category));
     }
 
     public DecisionTableBuilder tags(String... tags) {
-        ruleSet.tags(tags);
-        return this;
+        String[] copy = tags != null ? tags.clone() : null;
+        return set(b -> b.tags(copy));
     }
 
     public DecisionTableBuilder tags(Collection<String> tags) {
-        ruleSet.tags(tags);
-        return this;
+        List<String> copy = tags != null ? new ArrayList<>(tags) : null;
+        return set(b -> b.tags(copy));
     }
 
     public DecisionTableBuilder source(SourceDefinition source) {
-        ruleSet.source(source);
-        return this;
+        return set(b -> b.source(source));
     }
 
     /** @see RuleSetBuilder#param(String, Class) */
     public <T> DecisionTableBuilder param(String name, Class<T> type) {
-        ruleSet.param(name, type);
-        return this;
+        return set(b -> b.param(name, type));
     }
 
     /** @see RuleSetBuilder#param(String, Class, boolean) */
     public <T> DecisionTableBuilder param(String name, Class<T> type, boolean required) {
-        ruleSet.param(name, type, required);
-        return this;
+        return set(b -> b.param(name, type, required));
     }
 
     /** @see RuleSetBuilder#param(String, Class, boolean, String) */
     public <T> DecisionTableBuilder param(String name, Class<T> type, boolean required, String description) {
-        ruleSet.param(name, type, required, description);
-        return this;
+        return set(b -> b.param(name, type, required, description));
     }
 
     /** @see RuleSetBuilder#param(String, Class, Function) */
     public <T> DecisionTableBuilder param(String name, Class<T> type, Function<T> defaultValue) {
-        ruleSet.param(name, type, defaultValue);
-        return this;
+        return set(b -> b.param(name, type, defaultValue));
     }
 
     /** @see RuleSetBuilder#param(String, Class, Function, String) */
     public <T> DecisionTableBuilder param(String name, Class<T> type, Function<T> defaultValue, String description) {
-        ruleSet.param(name, type, defaultValue, description);
-        return this;
+        return set(b -> b.param(name, type, defaultValue, description));
     }
 
     /** A pre-condition: when it does not hold, no row runs and the result is an empty {@link Decision}. */
     public DecisionTableBuilder preCondition(Condition preCondition) {
-        ruleSet.preCondition(preCondition);
-        return this;
+        return set(b -> b.preCondition(preCondition));
     }
 
     /** An initializer, run after the table has read its inputs, so it can read them by name. */
@@ -169,12 +173,15 @@ public class DecisionTableBuilder {
     }
 
     public DecisionTableBuilder finalizer(Action finalizer) {
-        ruleSet.finalizer(finalizer);
+        set(b -> b.finalizer(finalizer));
         this.finalizer = true;
         return this;
     }
 
-    /** An error handler; without one, a {@link DecisionTableException} reaches the caller as it is. */
+    /**
+     * An error handler; without one, a {@link DecisionTableException} reaches the caller as it is, after error
+     * listeners are told ({@code onRuleSetError}), as for any rule set.
+     */
     public DecisionTableBuilder errorHandler(Function<?> errorHandler) {
         Assert.notNull(errorHandler, "errorHandler cannot be null.");
         this.errorHandler = errorHandler;
@@ -388,14 +395,17 @@ public class DecisionTableBuilder {
         List<Rule> rules = new ArrayList<>(rows.size());
         for (int i = 0; i < rows.size(); i++) rules.add(rule(logic, rows.get(i), i));
 
+        // A fresh builder each time, so a builder builds as many tables as asked, each as the builder stands.
+        RuleSetBuilder target = RuleSet.builder().with(name);
+        settings.forEach(setting -> setting.accept(target));
         Action start = action((RuleContext ruleContext) -> logic.start(ruleContext));
-        ruleSet.initializer(initializer != null ? start.andThen(initializer) : start);
-        if (hitPolicy == HitPolicy.FIRST) ruleSet.stopCondition(RuleSetConditions.stopWhenOnePasses());
-        ruleSet.resultExtractor(Decision.class, function((RuleContext ruleContext) -> logic.decide(ruleContext)));
-        ruleSet.errorHandler(errorHandler != null ? errorHandler : defaultErrorHandler());
-        ruleSet.rules(rules);
+        target.initializer(initializer != null ? start.andThen(initializer) : start);
+        if (hitPolicy == HitPolicy.FIRST) target.stopCondition(RuleSetConditions.stopWhenOnePasses());
+        target.resultExtractor(Decision.class, function((RuleContext ruleContext) -> logic.decide(ruleContext)));
+        target.errorHandler(errorHandler != null ? errorHandler : defaultErrorHandler());
+        target.rules(rules);
 
-        RuleSet<Decision> built = ruleSet.build();
+        RuleSet<Decision> built = target.build();
         return new DefaultDecisionTable(built, logic);
     }
 
@@ -412,6 +422,19 @@ public class DecisionTableBuilder {
                         + "it is the header of a row's " + column + ".");
             }
             if (!names.add(column)) throw new DecisionTableException("Decision table [" + name + "] has two columns named [" + column + "].");
+        }
+        // Checked whatever the table holds: its inputs are bound by name when it has a script or a hook, and a table
+        // must not start failing when one is added.
+        for (InputColumn<?> column : inputs) {
+            if (!RuleUtils.isValidName(column.getName())) {
+                throw new DecisionTableException("Decision table [" + name + "] input [" + column.getName() + "]: an input "
+                        + "column is a binding while the table runs, so its name must be a name: letters, digits, _ and $, "
+                        + "not starting with a digit.");
+            }
+            if (ReservedBindings.isReserved(column.getName())) {
+                throw new DecisionTableException("Decision table [" + name + "] input [" + column.getName() + "]: ["
+                        + column.getName() + "] is a reserved binding name.");
+            }
         }
     }
 
@@ -548,17 +571,17 @@ public class DecisionTableBuilder {
     }
 
     /**
-     * The rule set's own error handler, except that the table's own failures (a second match under UNIQUE, no
-     * match under ERROR, an input it cannot read) reach the caller as they are.
+     * The rule set's own error handler (a ValidationException passes through as it is; anything else is reported
+     * with onRuleSetError), except that the table's own failures (a second match under UNIQUE, no match under ERROR,
+     * an input or cell it cannot read) reach the caller as they are rather than wrapped.
      */
     private static Function<?> defaultErrorHandler() {
         return function((RuleContext ruleContext, RuleSet<?> ruleSet, RuleSetExecutionStatus ruleSetStatus, Exception ex) -> {
+            if (NestedExceptionUtils.getRootCause(ex) instanceof ValidationException validationException) throw validationException;
+            ruleContext.getTracer().fireOnRuleSetError(ruleSet, ruleSetStatus, ex);
             for (Throwable cause = ex; cause != null; cause = cause.getCause()) {
                 if (cause instanceof DecisionTableException tableException) throw tableException;
-                if (cause instanceof ValidationException validationException) throw validationException;
-                if (cause.getCause() == cause) break;
             }
-            ruleContext.getTracer().fireOnRuleSetError(ruleSet, ruleSetStatus, ex);
             throw new UnrulyException("Error trying to run RuleSet [" + ruleSet.getName() + "]", ex);
         });
     }

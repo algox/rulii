@@ -22,6 +22,8 @@ import org.rulii.bind.Bindings;
 import org.rulii.context.RuleContext;
 import org.rulii.decisiontable.Decision;
 import org.rulii.decisiontable.DecisionTable;
+import org.rulii.decisiontable.DecisionTableException;
+import org.rulii.decisiontable.NoMatchPolicy;
 import org.rulii.model.UnrulyException;
 import org.rulii.model.condition.Condition;
 import org.rulii.rule.Rule;
@@ -524,6 +526,18 @@ public class TraceRecorderTest {
         for (RuleRun row : run.getRuleRuns()) assertTrue(row.getCalls().isEmpty(), "rows keep pass/fail only");
         assertEquals(20, trace.<Decision>getResult().<Integer>get("discount"));
         assertTrue(trace.toString().contains("matched "), trace.toString());
+    }
+
+    @Test
+    void aFailingDecisionTableRecordsItsException() {
+        DecisionTable table = DecisionTable.builder().with("strictDiscounts").noMatch(NoMatchPolicy.ERROR)
+                .input("tier", String.class).output("discount", Integer.class).row("GOLD", "20").build();
+
+        RuleTrace trace = VALUES.run(table, tier -> "NONE");
+
+        DecisionTableRun run = trace.getDecisionTableRuns().get(0);
+        assertInstanceOf(DecisionTableException.class, run.getException().getCause(), "as for any rule set: the exception its error handler was given");
+        assertTrue(trace.toString().contains("error: "), trace.toString());
     }
 
     @Test

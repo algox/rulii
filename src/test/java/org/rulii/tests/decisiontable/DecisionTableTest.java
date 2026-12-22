@@ -33,6 +33,7 @@ import org.rulii.rule.Rule;
 import org.rulii.ruleflow.RuleFlow;
 import org.rulii.ruleset.RuleSet;
 import org.rulii.ruleset.RuleSetExecutionStatus;
+import org.rulii.ruleset.RuleSetListener;
 import org.rulii.script.Script;
 
 import java.math.BigDecimal;
@@ -437,5 +438,32 @@ class DecisionTableTest {
         assertEquals(3, table.getInputs().size());
         assertEquals(2, table.getOutputs().size());
         assertEquals("ShippingDiscount", decide(table, "GOLD", "5", "CA").getTableName());
+    }
+
+    @Test
+    void aFailingTableTellsErrorListenersAndThrowsItsOwnException() {
+        DecisionTable strict = DecisionTable.builder().with("StrictHeard").noMatch(NoMatchPolicy.ERROR)
+                .input("tier", String.class).output("discount", BigDecimal.class).row("GOLD", "0.10").build();
+        DecisionTable needs = DecisionTable.builder().with("NeedsBinding")
+                .input(InputColumn.of("tier", String.class).binding("customerTier"))
+                .output("discount", BigDecimal.class).row("GOLD", "0.10").build();
+        List<String> heard = new ArrayList<>();
+        RuleSetListener listener = new RuleSetListener() {
+            @Override
+            public void onRuleSetError(RuleSet<?> ruleSet, RuleSetExecutionStatus status, Exception e) {
+                heard.add(ruleSet.getName());
+            }
+        };
+
+        RuleContext noMatch = RuleContext.builder().build(tier -> "BRONZE");
+        noMatch.getTracer().addListener(listener);
+        DecisionTableException e = assertThrows(DecisionTableException.class, () -> strict.run(noMatch));
+        assertEquals("Decision table [StrictHeard]: no row matched the inputs {tier=BRONZE}.", e.getMessage());
+
+        RuleContext missing = RuleContext.builder().build();
+        missing.getTracer().addListener(listener);
+        assertThrows(DecisionTableException.class, () -> needs.run(missing));
+
+        assertEquals(List.of("StrictHeard", "NeedsBinding"), heard);
     }
 }
