@@ -66,7 +66,8 @@ public class DefaultMessageFormatter implements MessageFormatter {
      * quoted text, so "Customer's age {0}" lost the apostrophe and the value after it. An apostrophe is a
      * MessageFormat quote only where a quote is needed: when a closing apostrophe follows and the text between the
      * two holds a brace that is not a placeholder ({@code 'key={value}'}, {@code '[A-Z]{2,4}'}, {@code '{'},
-     * {@code '}}'}, {@code '{literal}'}); that text is then printed as written, as MessageFormat always did.
+     * {@code '}}'}, {@code '{literal}'}); that text is then printed without the two apostrophes, its braces as
+     * written, as MessageFormat always did.
      * {@code ''} is an apostrophe. Any other apostrophe is text, so a quote around a placeholder ({@code '{0}'},
      * {@code '${name}'}) prints the value between apostrophes. A placeholder is {@code ${name...}} or a MessageFormat
      * argument: an index, alone or followed by a format type ({@code {0}}, {@code {1,number,#}}). Apostrophes whose
