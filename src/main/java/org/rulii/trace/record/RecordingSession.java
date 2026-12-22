@@ -825,6 +825,16 @@ final class RecordingSession implements CallListener {
         if (frame != null) close(state, frame);
     }
 
+    /**
+     * The recording a hand-off token belongs to.
+     *
+     * @param token a token from {@link #onHandOff}, or any other.
+     * @return its recording; null when it is not a recording's token.
+     */
+    static RecordingSession ofToken(Object token) {
+        return token instanceof Join join ? join.session() : null;
+    }
+
     // Values
 
     private List<Argument> arguments(List<ParameterMatch> matches, List<Object> values) {

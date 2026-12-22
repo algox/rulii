@@ -42,6 +42,7 @@ import org.rulii.trace.record.WatchStats;
 import org.rulii.validation.RuleViolation;
 import org.rulii.validation.RuleViolations;
 
+import java.lang.ref.WeakReference;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -499,5 +500,115 @@ public class TraceWatchTest {
             Thread.sleep(5);
         }
         return condition.getAsBoolean();
+    }
+
+    // --- work handed off and not waited for ------------------------------------------------------------
+
+    private static void awaitLatch(CountDownLatch latch) {
+        try {
+            if (!latch.await(10, TimeUnit.SECONDS)) throw new IllegalStateException("timed out");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static boolean collected(WeakReference<?> ref) throws InterruptedException {
+        for (int i = 0; i < 40 && ref.get() != null; i++) {
+            System.gc();
+            Thread.sleep(25);
+        }
+        return ref.get() == null;
+    }
+
+    @Test
+    void workHandedOffAndNotAwaitedLeavesNothingOnItsThread() throws Exception {
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            CountDownLatch started = new CountDownLatch(1);
+            CountDownLatch release = new CountDownLatch(1);
+            Rule slow = Rule.builder().name("slow").given(condition(() -> true))
+                    .then(action(() -> { started.countDown(); awaitLatch(release); })).build();
+            RuleFlow<?> flow = RuleFlow.builder().name("handsOff")
+                    .asyncRun(slow)
+                    .execute(action(() -> awaitLatch(started)))
+                    .build();
+            Collector own = new Collector();
+            TraceWatch watch = keep(TraceRecorder.builder().standard().values(true).listener(own).build().watch().start());
+
+            RuleContext context = RuleContext.builder().standard().executeUsing(pool).build();
+            WeakReference<RuleContext> contextRef = new WeakReference<>(context);
+            flow.run(context);
+            context = null;
+            release.countDown();
+            pool.submit(() -> { }).get(10, TimeUnit.SECONDS);   // the handed-off task has ended
+
+            assertEquals(1, own.ended.size());
+            watch.stop();
+            own.ended.clear();
+            // Before 2.4.0 the task's frames stayed on the pool thread, holding the recording and its context.
+            assertTrue(collected(contextRef), "nothing keeps the run's context once its work has ended");
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void workHandedOffAndNotAwaitedStaysInItsRunsTrace() throws Exception {
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            CountDownLatch inSecond = new CountDownLatch(1);
+            CountDownLatch release = new CountDownLatch(1);
+            var builder = RuleSet.builder().with("later");
+            for (int i = 1; i <= 5; i++) {
+                int n = i;
+                builder.rule(Rule.builder().name("r" + n).given(condition(() -> true))
+                        .then(action(() -> { if (n == 2) { inSecond.countDown(); awaitLatch(release); } })).build());
+            }
+            RuleSet<?> later = builder.build();
+            RuleFlow<?> flow = RuleFlow.builder().name("outer")
+                    .asyncRun(later)
+                    .execute(action(() -> awaitLatch(inSecond)))
+                    .build();
+            Collector own = new Collector();
+            TraceWatch watch = keep(TraceRecorder.builder().standard().values(true).listener(own).build().watch().start());
+
+            flow.run(RuleContext.builder().standard().executeUsing(pool).build());
+            release.countDown();
+            pool.submit(() -> { }).get(10, TimeUnit.SECONDS);
+
+            // Before 2.4.0 rules r3 to r5 became top-level runs of their own: [outer, r3, r4, r5].
+            assertEquals(List.of("outer"), own.ended.stream().map(trace -> trace.getInfo().name()).toList());
+            assertEquals(1, watch.getStats().recorded());
+            RuleTrace trace = own.ended.get(0);
+            assertEquals(1, trace.getRuleSetRuns("later").size());
+            assertFalse(trace.getRuleSetRuns("later").get(0).isFinished(), "still running when the run ended");
+            own.assertPaired();
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void workHandedOffAndAwaitedIsWhollyInTheTrace() throws Exception {
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            Rule quick = Rule.builder().name("quick").given(condition(() -> true)).build();
+            RuleFlow<?> flow = RuleFlow.builder().name("waits")
+                    .asyncRun(quick, spec -> spec.as("f"))
+                    .await("f")
+                    .build();
+            Collector own = new Collector();
+            keep(TraceRecorder.builder().standard().values(true).listener(own).build().watch().start());
+
+            flow.run(RuleContext.builder().standard().executeUsing(pool).build());
+
+            assertEquals(1, own.ended.size());
+            List<RuleRun> runs = own.ended.get(0).getRuleRuns("quick");
+            assertEquals(1, runs.size());
+            assertTrue(runs.get(0).isFinished());
+        } finally {
+            pool.shutdownNow();
+        }
     }
 }

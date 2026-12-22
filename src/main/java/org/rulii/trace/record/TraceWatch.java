@@ -68,6 +68,11 @@ import java.util.function.Supplier;
  * the listeners get the trace ({@link TraceListener#onTraceEnd}) or are told it was dropped
  * ({@link TraceListener#onTraceDropped}).
  *
+ * <p>Work a recorded run hands to another thread and does not wait for ({@code asyncRun} without {@code await}) is
+ * recorded until the run ends: the trace is delivered then, what is still running shows as not finished
+ * ({@link TraceNode#isFinished()}), and what it does afterwards is not recorded. It stays part of that run, so it is
+ * never watched as runs of its own.
+ *
  * <p>A watch never changes a run: a condition that throws is counted, logged (at WARN the first time, then at
  * DEBUG) and taken as false; nothing the watch does is thrown into the run. What the conditions run is not recorded.
  * While a watch is on, every run in the JVM tells it when it starts and ends (that is what makes it a watch); runs
@@ -260,13 +265,17 @@ public final class TraceWatch {
         return owner != null && owner.session == null ? SKIP : null;
     }
 
-    private void skippedTaskStarted() {
+    /**
+     * A task handed off inside a top-level run starts on this thread: whatever runs in it belongs to that run (recorded
+     * or not, ended or not), so it is never a top-level run of its own.
+     */
+    private void coveredTaskStarted() {
         Owner owner = owners.get();
         if (owner == null) owners.set(new Owner(null));
         else owner.depth++;
     }
 
-    private void skippedTaskEnded() {
+    private void coveredTaskEnded() {
         Owner owner = owners.get();
         if (owner != null && --owner.depth <= 0) owners.remove();
     }
@@ -370,7 +379,7 @@ public final class TraceWatch {
 
     /**
      * The top-level run a thread is in: its recording (null when it is not recorded) and how many runs (and
-     * skipped hand-offs) deep the thread is in it.
+     * handed-off tasks) deep the thread is in it.
      */
     private static final class Owner {
         final RecordingSession session;
@@ -495,14 +504,36 @@ public final class TraceWatch {
 
         @Override
         public void onTaskStart(Object token) {
-            if (token == SKIP) skippedTaskStarted();
-            else if (active.length != 0) forward(s -> s.onTaskStart(token));
+            if (token == SKIP) {
+                coveredTaskStarted();
+                return;
+            }
+            RecordingSession session = RecordingSession.ofToken(token);
+            if (session == null) return;
+            // Work handed off by a recorded run belongs to that run, also once it has ended: never a run of its own.
+            coveredTaskStarted();
+            try {
+                session.onTaskStart(token);
+            } catch (RuntimeException e) {
+                logger.warn("A watched recording failed on a task start. Ignoring.", e);
+            }
         }
 
         @Override
         public void onTaskEnd(Object token) {
-            if (token == SKIP) skippedTaskEnded();
-            else if (active.length != 0) forward(s -> s.onTaskEnd(token));
+            if (token == SKIP) {
+                coveredTaskEnded();
+                return;
+            }
+            RecordingSession session = RecordingSession.ofToken(token);
+            if (session == null) return;
+            try {
+                // Also after the session ended: closes what the task left on this thread.
+                session.onTaskEnd(token);
+            } catch (RuntimeException e) {
+                logger.warn("A watched recording failed on a task end. Ignoring.", e);
+            }
+            coveredTaskEnded();
         }
 
         @Override
