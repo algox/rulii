@@ -30,6 +30,10 @@ import java.util.List;
  * {@code parallel}) and plug them in via
  * {@link RuleFlowBuilderTemplate#runContainer(ContainerCommand, java.util.function.Consumer)}.
  *
+ * <p>An {@code exit} step ends the flow by throwing a {@link org.rulii.ruleflow.RuleFlowReturn}, an
+ * {@link org.rulii.model.UnrulyException}: a container that catches exceptions from its body must let it through
+ * first, as the example does, or an exit inside the body would be retried or swallowed.
+ *
  * <pre>{@code
  * public class RetryCommand extends ContainerCommand {
  *     private final int maxAttempts;
