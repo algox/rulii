@@ -103,6 +103,7 @@ public class DefaultConverterRegistry implements ConverterRegistry {
      * registration order, callers can register higher-precedence converters first and then
      * invoke this method so the built-ins act as fallbacks (e.g. the Spring integration
      * registers application converters and its ConversionService bridge before the defaults).
+     * A built-in converter of exactly the source and target types of one already registered is left out.
      *
      * <p>Invoked automatically by {@link #DefaultConverterRegistry(boolean)} when
      * {@code registerDefaults} is {@code true}.
@@ -111,15 +112,21 @@ public class DefaultConverterRegistry implements ConverterRegistry {
      * instances. The registry itself stays its own, so a converter registered on it is seen by no other.
      */
     public void registerDefaults() {
-        // Nothing registered yet, so there is no converter of the same types to replace.
+        // Nothing registered yet, so there is no converter of the same types to keep.
         if (converters.isEmpty()) {
             converters.addAll(DEFAULTS);
             return;
         }
 
         for (Converter<?, ?> converter : DEFAULTS) {
-            register(converter);
+            if (!isRegistered(converter.getSourceType(), converter.getTargetType())) converters.add(converter);
         }
+    }
+
+    /** Whether a converter of exactly these types is registered. */
+    private boolean isRegistered(Type source, Type target) {
+        return converters.stream().anyMatch(existing -> existing.getSourceType().equals(source)
+                && existing.getTargetType().equals(target));
     }
 
     @Override

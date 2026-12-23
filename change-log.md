@@ -9,6 +9,7 @@
 
 #### Converters
 - Text converts to `LocalTime` (`09:30`) and `Duration` (`PT15M`) through the standard converter registry.
+- **Behaviour change:** `DefaultConverterRegistry.registerDefaults()` leaves out a built-in converter when one of exactly the same source and target types is registered already. It used to replace that converter, against its javadoc (the built-ins are fallbacks). `register(...)` still replaces one of the same types.
 
 #### Rule context
 - `RuleContextOptions.builder()` builds options: `standard()` starts from the standard options, `with(options)` from existing ones of any implementation; the setters are named as on `RuleContextBuilder` (`clock`, `locale`, `messageResolver`, `registry`, `executeUsing`, `traceUsing`, `matchUsing`, `paramResolver`, `messageFormatter`, `objectFactory`, `converterRegistry`). Options built once make any number of contexts (`RuleContext.builder().with(options)`), which share the options' services (tracer, registry, executor) as contexts made from the standard options do. Replaces implementing `RuleContextOptions` by hand to change one or two services.

@@ -238,5 +238,24 @@ public class ConverterRegistryTest {
         Assertions.assertSame(mine, first.getConverterRegistry().find(String.class, Integer.class));
         Assertions.assertNotSame(mine, second.getConverterRegistry().find(String.class, Integer.class));
     }
-}
 
+    /**
+     * The defaults are fallbacks: one of exactly the types of a converter already registered does not replace it.
+     */
+    @Test
+    public void registerDefaults_afterAConverterOfTheSameTypesAsADefault_keepsMine() {
+        DefaultConverterRegistry registry = new DefaultConverterRegistry(false);
+        Converter<CharSequence, Integer> mine = textToIntegerOfMyOwn();
+        registry.register(mine);
+
+        registry.registerDefaults();
+
+        Assertions.assertSame(mine, registry.find(String.class, Integer.class));
+
+        ConverterRegistry standard = ConverterRegistry.builder().build();
+        for (Type target : BUILT_IN_TARGETS) {
+            if (target == Integer.class) continue;
+            Assertions.assertSame(standard.find(String.class, target), registry.find(String.class, target));
+        }
+    }
+}
