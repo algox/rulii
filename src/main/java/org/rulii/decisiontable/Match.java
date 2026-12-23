@@ -65,6 +65,7 @@ public final class Match {
         return description;
     }
 
+    /** @return whether these are the table's defaults rather than a row's outputs. */
     public boolean isDefault() {
         return rowNumber == 0;
     }
@@ -88,6 +89,16 @@ public final class Match {
         return (T) outputs.get(output);
     }
 
+    /**
+     * As {@link #get(String)}, with the value's type stated.
+     *
+     * @param output an output column's name.
+     * @param type   the value's type.
+     * @param <T>    the value's type.
+     * @return the value.
+     * @throws IllegalArgumentException when the table has no such output.
+     * @throws ClassCastException       when the value is of another type.
+     */
     public <T> T get(String output, Class<T> type) {
         return type.cast(get(output));
     }

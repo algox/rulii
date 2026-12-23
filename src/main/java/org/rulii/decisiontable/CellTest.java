@@ -27,8 +27,8 @@ import org.rulii.lib.spring.util.Assert;
  * <p>The cell is DMN's unary tests: {@code -} or empty (any value), a literal (equality), {@code < <= > >=} and a
  * literal, a range ({@code [1..5]}, {@code (1..5)}, {@code [1..5)}, {@code (1..5]}), a comma list of those (any
  * one), {@code not(...)} round any of them, {@code null}, or {@code = script} (the script's Boolean result
- * decides). A literal holding a comma, a pipe or text that would read as an operator is written in double quotes,
- * with {@code \"} for a quote inside. Literals are read into the type when the cell is parsed; equality and order
+ * decides). A literal holding a comma or text that would read as an operator is written in double quotes, with
+ * {@code \"} for a quote inside (in a pipe grid a pipe is written {@code \|}, inside quotes too). Literals are read into the type when the cell is parsed; equality and order
  * are a table's: {@code compareTo} for comparable values of one class (so {@code 0.10} equals {@code 0.1}), else
  * {@code equals}.</p>
  *

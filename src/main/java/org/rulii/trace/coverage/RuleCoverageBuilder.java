@@ -121,8 +121,9 @@ public final class RuleCoverageBuilder {
     }
 
     /**
-     * Whether to measure the way flow when and for-each steps go; on unless turned off. Measuring them listens to
-     * call events, which puts every call in the JVM on the engine's traced call path while the coverage runs.
+     * Whether to measure the way flow when and for-each steps go; on unless turned off. When a measured flow has
+     * such a step, measuring listens to call events, which puts every call in the JVM on the engine's traced call path
+     * while the coverage runs.
      *
      * @param branches false to measure flow steps only.
      * @return this builder.

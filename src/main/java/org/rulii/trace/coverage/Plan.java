@@ -190,7 +190,7 @@ final class Plan {
     private RuleCounter addRule(Rule rule, String setName) {
         RuleCounter result = rules.get(rule);
         if (result == null) {
-            if (exclude(rule, rule.getName(), "rule")) return null;
+            if (exclude(rule, rule.getName(), ExcludedItem.Kind.RULE)) return null;
             result = identityOnly(rule) ? null : sameRule(rule);
             if (result == null) {
                 result = new RuleCounter(rule);
@@ -230,7 +230,7 @@ final class Plan {
 
     private void addSet(RuleSet<?> ruleSet) {
         if (seen.put(ruleSet, Boolean.TRUE) != null) return;
-        if (exclude(ruleSet, ruleSet.getName(), "ruleSet")) {
+        if (exclude(ruleSet, ruleSet.getName(), ExcludedItem.Kind.RULE_SET)) {
             if (ruleSet.getRules() != null) for (Rule rule : ruleSet.getRules()) ignored.put(rule, Boolean.TRUE);
             return;
         }
@@ -254,7 +254,7 @@ final class Plan {
     private void addTable(DecisionTable table) {
         if (seen.put(table, Boolean.TRUE) != null) return;
         List<Rule> rowRules = table.getRules() != null ? table.getRules() : List.of();
-        if (exclude(table, table.getName(), "decisionTable")) {
+        if (exclude(table, table.getName(), ExcludedItem.Kind.DECISION_TABLE)) {
             for (Rule rule : rowRules) ignored.put(rule, Boolean.TRUE);
             return;
         }
@@ -274,7 +274,7 @@ final class Plan {
 
     private void addFlow(RuleFlow<?> ruleFlow) {
         if (seen.put(ruleFlow, Boolean.TRUE) != null) return;
-        if (exclude(ruleFlow, ruleFlow.getName(), "ruleFlow")) return;
+        if (exclude(ruleFlow, ruleFlow.getName(), ExcludedItem.Kind.RULE_FLOW)) return;
         FlowCounter counter = new FlowCounter(ruleFlow.getName());
         flows.put(ruleFlow, counter);
         flowOrder.add(counter);
@@ -350,7 +350,7 @@ final class Plan {
                 + "measure its RuleRegistry to include it.");
     }
 
-    private boolean exclude(Object runnable, String name, String kind) {
+    private boolean exclude(Object runnable, String name, ExcludedItem.Kind kind) {
         boolean byName = excludeNames.contains(name);
         String reason = byName ? "name" : categoryOrTag(runnable);
         if (reason == null) return false;

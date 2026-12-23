@@ -21,10 +21,22 @@ package org.rulii.trace.coverage;
  * Something left out of the measure by an exclusion. Its runs are not counted anywhere.
  *
  * @param name its name.
- * @param kind {@code rule}, {@code ruleSet}, {@code decisionTable} or {@code ruleFlow}.
+ * @param kind what was left out.
  * @param reason why: {@code name}, {@code category <c>} or {@code tag <t>}.
  * @author Max Arulananthan
  * @since 2.4
  */
-public record ExcludedItem(String name, String kind, String reason) {
+public record ExcludedItem(String name, Kind kind, String reason) {
+
+    /** The kind of thing left out. */
+    public enum Kind {
+        /** A rule. */
+        RULE,
+        /** A rule set. */
+        RULE_SET,
+        /** A decision table. */
+        DECISION_TABLE,
+        /** A rule flow. */
+        RULE_FLOW
+    }
 }

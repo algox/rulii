@@ -17,6 +17,8 @@
  */
 package org.rulii.trace.coverage;
 
+import org.rulii.lib.json.JsonWriter;
+
 import java.util.List;
 import java.util.Locale;
 
@@ -33,7 +35,7 @@ final class CoverageJson {
     }
 
     static String write(CoverageReport report) {
-        Json json = new Json();
+        JsonWriter json = new JsonWriter();
         json.open('{');
         json.field("format").string(CoverageReport.FORMAT);
         if (report.getName() != null) json.field("name").string(report.getName());
@@ -167,7 +169,12 @@ final class CoverageJson {
         for (ExcludedItem item : report.getExcluded()) {
             json.element().open('{');
             json.field("name").string(item.name());
-            json.field("kind").string(item.kind());
+            json.field("kind").string(switch (item.kind()) {
+                case RULE -> "rule";
+                case RULE_SET -> "ruleSet";
+                case DECISION_TABLE -> "decisionTable";
+                case RULE_FLOW -> "ruleFlow";
+            });
             json.field("reason").string(item.reason());
             json.close('}');
         }
@@ -177,84 +184,9 @@ final class CoverageJson {
         return json.toString();
     }
 
-    private static void strings(Json json, String name, List<String> values) {
+    private static void strings(JsonWriter json, String name, List<String> values) {
         json.field(name).open('[');
         for (String value : values) json.element().string(value);
         json.close(']');
-    }
-
-    private static final class Json {
-
-        private final StringBuilder text = new StringBuilder();
-        private boolean first = true;
-
-        Json() {
-            super();
-        }
-
-        Json open(char c) {
-            text.append(c);
-            first = true;
-            return this;
-        }
-
-        Json close(char c) {
-            text.append(c);
-            first = false;
-            return this;
-        }
-
-        Json field(String name) {
-            if (!first) text.append(',');
-            first = false;
-            quote(name);
-            text.append(':');
-            return this;
-        }
-
-        Json element() {
-            if (!first) text.append(',');
-            first = false;
-            return this;
-        }
-
-        Json raw(String value) {
-            text.append(value);
-            first = false;
-            return this;
-        }
-
-        Json string(String value) {
-            if (value == null) return raw("null");
-            quote(value);
-            first = false;
-            return this;
-        }
-
-        private void quote(String value) {
-            text.append('"');
-            for (int i = 0; i < value.length(); i++) {
-                char c = value.charAt(i);
-                switch (c) {
-                    case '"' -> text.append("\\\"");
-                    case '\\' -> text.append("\\\\");
-                    case '\n' -> text.append("\\n");
-                    case '\r' -> text.append("\\r");
-                    case '\t' -> text.append("\\t");
-                    case '\b' -> text.append("\\b");
-                    case '\f' -> text.append("\\f");
-                    default -> {
-                        if (c < 0x20) text.append(String.format("\\u%04x", (int) c));
-                        else text.append(c);
-                    }
-                }
-            }
-            text.append('"');
-        }
-
-        @Override
-        public String toString() {
-            return text.toString();
-        }
     }
 }

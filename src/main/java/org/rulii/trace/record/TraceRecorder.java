@@ -51,6 +51,9 @@ import java.util.Set;
  * use. Work an action hands to an executor of its own is not followed. Recordings in progress at the same time do
  * not see each other's runs.
  *
+ * <p>While a recording is on, every call in the JVM takes the engine's traced call path, whichever way it was started and
+ * whatever it records; with none on, calls cost what they always did.
+ *
  * <p>A recorder never throws into the run it records: a failure in it is logged and the run goes on.
  *
  * @author Max Arulananthan
@@ -166,7 +169,7 @@ public final class TraceRecorder {
     /**
      * Starts recording everything run with the given context, and with the contexts that share its tracer (its
      * forks, on any thread), until {@link Recording#stop()}; and what runs nested inside those runs on the same
-     * thread.
+     * thread. Until then every call in the JVM takes the engine's traced call path, so stop (or close) it when done.
      *
      * @param ruleContext the context; must not be null.
      * @return the recording; stop it to get the trace.

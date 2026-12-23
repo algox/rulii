@@ -634,4 +634,17 @@ public class TraceWatchTest {
             pool.shutdownNow();
         }
     }
+
+    @Test
+    void leavingTheBlockStopsTheWatch() {
+        TraceWatch left;
+        try (TraceWatch watch = TraceRecorder.builder().standard().build().watch().start()) {
+            left = watch;
+            assertTrue(RuleContext.builder().build().getContextTracer().hasCallListeners());
+        }
+
+        assertTrue(left.isStopped());
+        assertFalse(RuleContext.builder().build().getContextTracer().hasCallListeners());
+        assertDoesNotThrow(left::close);
+    }
 }

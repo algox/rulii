@@ -112,24 +112,29 @@ public class DecisionTableBuilder {
         return this;
     }
 
+    /** @param description what the table decides. */
     public DecisionTableBuilder description(String description) {
         return set(b -> b.description(description));
     }
 
+    /** @param category the table's category, by which a registry finds it. */
     public DecisionTableBuilder category(String category) {
         return set(b -> b.category(category));
     }
 
+    /** @param tags the table's tags, by which a registry finds it. */
     public DecisionTableBuilder tags(String... tags) {
         String[] copy = tags != null ? tags.clone() : null;
         return set(b -> b.tags(copy));
     }
 
+    /** @param tags the table's tags, by which a registry finds it. */
     public DecisionTableBuilder tags(Collection<String> tags) {
         List<String> copy = tags != null ? new ArrayList<>(tags) : null;
         return set(b -> b.tags(copy));
     }
 
+    /** @param source where the table is defined; where it is built unless set. */
     public DecisionTableBuilder source(SourceDefinition source) {
         return set(b -> b.source(source));
     }
@@ -171,6 +176,7 @@ public class DecisionTableBuilder {
         return this;
     }
 
+    /** A finalizer, run after the rows. */
     public DecisionTableBuilder finalizer(Action finalizer) {
         set(b -> b.finalizer(finalizer));
         this.finalizer = true;
@@ -213,7 +219,6 @@ public class DecisionTableBuilder {
         return this;
     }
 
-    /** An input column reading the binding of its own name. */
     /**
      * Rewrites the text of every literal cell before it is read: the cells of rows given as text or as Strings,
      * and output defaults given as Strings. Script cells ({@code = ...}) are left alone, because scripts have a
@@ -231,6 +236,7 @@ public class DecisionTableBuilder {
         return this;
     }
 
+    /** An input column reading the binding of its own name. */
     public <T> DecisionTableBuilder input(String name, Class<T> type) {
         return input(InputColumn.of(name, type));
     }
@@ -240,12 +246,14 @@ public class DecisionTableBuilder {
         return input(InputColumn.of(name, type).expr(expr));
     }
 
+    /** An input column built with {@link InputColumn#of}: for another binding, a language or allowed values. */
     public DecisionTableBuilder input(InputColumn<?> column) {
         Assert.notNull(column, "column cannot be null.");
         inputs.add(column);
         return this;
     }
 
+    /** An output column with no default. */
     public <T> DecisionTableBuilder output(String name, Class<T> type) {
         return output(OutputColumn.of(name, type));
     }
@@ -257,6 +265,7 @@ public class DecisionTableBuilder {
         return output(OutputColumn.of(name, type).defaultValue(defaultValue));
     }
 
+    /** An output column built with {@link OutputColumn#of}: for a default, a language or allowed values. */
     public DecisionTableBuilder output(OutputColumn<?> column) {
         Assert.notNull(column, "column cannot be null.");
         outputs.add(column);
@@ -339,6 +348,7 @@ public class DecisionTableBuilder {
         return rowsFrom(Path.of(location));
     }
 
+    /** @param path the rows file, read as {@link #rowsFrom(String)} reads one. */
     public DecisionTableBuilder rowsFrom(Path path) {
         Assert.notNull(path, "path cannot be null.");
         try {
@@ -525,7 +535,7 @@ public class DecisionTableBuilder {
             throw new DecisionTableException(at + " has " + cells.size() + " cells; the table has " + inputs.size()
                     + " inputs and " + outputs.size() + " outputs.");
         }
-        if (id != null && !id.matches("[a-zA-Z$_][a-zA-Z0-9$_]*")) {
+        if (id != null && !RuleUtils.isValidName(id)) {
             throw new DecisionTableException(at + ": the id [" + id + "] is not a name; use letters, digits, _ and $,"
                     + " not starting with a digit (it names the row's rule, " + name + "_<id>).");
         }
@@ -593,7 +603,7 @@ public class DecisionTableBuilder {
         return function((RuleContext ruleContext, RuleSet<?> ruleSet, RuleSetExecutionStatus ruleSetStatus, Exception ex) -> {
             if (NestedExceptionUtils.getRootCause(ex) instanceof ValidationException validationException) throw validationException;
             ruleContext.getTracer().fireOnRuleSetError(ruleSet, ruleSetStatus, ex);
-            for (Throwable cause = ex; cause != null; cause = cause.getCause()) {
+            for (Throwable cause : NestedExceptionUtils.getCauseChain(ex)) {
                 if (cause instanceof DecisionTableException tableException) throw tableException;
             }
             throw new UnrulyException("Error trying to run RuleSet [" + ruleSet.getName() + "]", ex);
@@ -629,6 +639,7 @@ public class DecisionTableBuilder {
         return loader != null ? loader : DecisionTableBuilder.class.getClassLoader();
     }
 
+    /** @return the table's name. */
     public String getName() {
         return name;
     }

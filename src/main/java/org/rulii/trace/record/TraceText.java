@@ -17,6 +17,7 @@
  */
 package org.rulii.trace.record;
 
+import org.rulii.lib.spring.core.NestedExceptionUtils;
 import org.rulii.validation.RuleViolation;
 
 import java.util.List;
@@ -144,10 +145,9 @@ final class TraceText {
      * @return the exception's class and message, then the same for its root cause when that is another exception.
      */
     static String describe(Throwable e) {
-        Throwable root = e;
-        while (root.getCause() != null && root.getCause() != root) root = root.getCause();
+        Throwable root = NestedExceptionUtils.getRootCause(e);
         String text = e.getClass().getSimpleName() + ": " + firstLine(e.getMessage());
-        if (root != e) text += " <- " + root.getClass().getSimpleName() + ": " + firstLine(root.getMessage());
+        if (root != null) text += " <- " + root.getClass().getSimpleName() + ": " + firstLine(root.getMessage());
         return text;
     }
 

@@ -66,7 +66,8 @@ public interface CallListener extends RuliiListener {
                              List<Object> values) {}
 
     /**
-     * A call announced by {@link #onCallStart} has finished.
+     * A call announced by {@link #onCallStart} has finished. When it ended with an {@link Error}, both the result and
+     * the exception are null.
      *
      * @param ruleContext the context the call ran in.
      * @param runnable the condition, action or function.

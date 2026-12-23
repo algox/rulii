@@ -39,8 +39,8 @@ import java.util.concurrent.atomic.LongAdder;
 /**
  * The global listener behind a {@link RuleCoverage}: turns the engine's events into counts on the {@link Plan}.
  * A plain listener; the way flow steps went is heard by {@link #branchListener}, a separate call listener registered
- * only when branches are measured ({@code onBranch}: the engine names the when or for-each step and the way it went),
- * so with branches off the engine's call path stays as it is.
+ * only when there are such steps to measure ({@code onBranch}: the engine names the when or for-each step and the way it
+ * went), so with none, or with branches off, the engine's call path stays as it is.
  *
  * <p>Holds no locks and keeps nothing per run: the plan's lookups are read-only and the counters are
  * {@link LongAdder}s. The only per-thread state is a depth, kept while a rule set or flow that is not measured
@@ -224,7 +224,7 @@ final class Collector implements RuliiListener {
 
     // ------------------------------------------------------------------ flow branches (onBranch)
 
-    /** Hears the way a flow's when and for-each steps went; registered (as a call listener) only with branches on. */
+    /** Hears the way a flow's when and for-each steps went; registered (as a call listener) only when the plan has such steps to measure. */
     final CallListener branchListener = new CallListener() {
         @Override
         public void onBranch(RuleContext ruleContext, RuleFlow<?> ruleFlow, RuleFlowCommand command, boolean taken) {

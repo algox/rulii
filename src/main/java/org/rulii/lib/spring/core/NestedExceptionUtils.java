@@ -18,6 +18,12 @@ package org.rulii.lib.spring.core;
 
 import org.rulii.lib.spring.lang.Nullable;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Set;
+
 /**
  * Helper class for implementing exception classes which are capable of
  * holding nested exceptions. Necessary because we can't share a base
@@ -62,15 +68,22 @@ public abstract class NestedExceptionUtils {
 	 */
 	@Nullable
 	public static Throwable getRootCause(@Nullable Throwable original) {
-		if (original == null) {
-			return null;
+		List<Throwable> chain = getCauseChain(original);
+		return chain.size() > 1 ? chain.get(chain.size() - 1) : null;
+	}
+
+	/**
+	 * The exception and its causes, outermost first. Ends where a cause repeats (rulii: causes may lead back to an
+	 * exception already in the chain, which would never end).
+	 * @param original the exception; may be null
+	 * @return the chain; empty for null
+	 */
+	public static List<Throwable> getCauseChain(@Nullable Throwable original) {
+		Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+		List<Throwable> chain = new ArrayList<>();
+		for (Throwable current = original; current != null && seen.add(current); current = current.getCause()) {
+			chain.add(current);
 		}
-		Throwable rootCause = null;
-		Throwable cause = original.getCause();
-		while (cause != null && cause != rootCause) {
-			rootCause = cause;
-			cause = cause.getCause();
-		}
-		return rootCause;
+		return chain;
 	}
 }

@@ -859,14 +859,15 @@ public final class ContextTracer implements Tracer {
     }
 
     /**
-     * Tells each global listener, logging and skipping one that throws, as {@link DefaultTracer} does for its own.
+     * Tells each listener (global, or a call listener of this tracer), logging and skipping one that throws, as
+     * {@link DefaultTracer} does for its own.
      */
     private static <T> void fireGlobal(T[] listeners, Consumer<T> action) {
         for (T listener : listeners) {
             try {
                 action.accept(listener);
             } catch (Exception e) {
-                logger.warn("Global tracer listener [" + listener + "] threw an exception handling an event. Ignoring.", e);
+                logger.warn("Tracer listener [" + listener + "] threw an exception handling an event. Ignoring.", e);
             }
         }
     }

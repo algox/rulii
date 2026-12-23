@@ -44,9 +44,10 @@ import java.time.Instant;
  *
  * <p>It listens through {@link ContextTracer#addGlobalListener global listeners} and keeps counters only, never a
  * trace, so it runs on any thread, beside a {@link org.rulii.trace.record.TraceRecorder} recording or watch and
- * beside other coverages, without either changing what the other sees. With branches on (the default) it listens
- * to call events too, for the way a flow's when and for-each steps went; that puts every call in the JVM on the
- * engine's traced call path while it runs (as a trace watch does). Turn branches off where that cost matters.
+ * beside other coverages, without either changing what the other sees. When a measured flow has a when or
+ * for-each step and branches are on (the default), it listens to call events too, for the way those steps went; that
+ * puts every call in the JVM on the engine's traced call path while it runs (as a trace watch does). Turn branches
+ * off where that cost matters.
  *
  * <p>{@link #snapshot()} may be taken while runs go on: each counter is exact, but counters read while a run is
  * between two of them may disagree by that run (runs one more than passed plus failed). The report
@@ -83,7 +84,7 @@ public final class RuleCoverage implements AutoCloseable {
 
     synchronized RuleCoverage start() {
         ContextTracer.addGlobalListener(collector);
-        if (collector.plan.branches) ContextTracer.addGlobalListener(collector.branchListener);
+        if (!collector.plan.branchSteps.isEmpty()) ContextTracer.addGlobalListener(collector.branchListener);
         running = true;
         return this;
     }
@@ -117,7 +118,7 @@ public final class RuleCoverage implements AutoCloseable {
     public synchronized CoverageReport stop() {
         if (!running) return last;
         ContextTracer.removeGlobalListener(collector);
-        if (collector.plan.branches) ContextTracer.removeGlobalListener(collector.branchListener);
+        if (!collector.plan.branchSteps.isEmpty()) ContextTracer.removeGlobalListener(collector.branchListener);
         running = false;
         last = report();
         return last;

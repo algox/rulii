@@ -26,7 +26,7 @@ import java.util.List;
  * entry) and the values it may hold. A cell of the column is a literal of its type or a {@code = script};
  * an empty cell is null.
  *
- * <p>Immutable: each {@code with} method returns a new column.</p>
+ * <p>Immutable: each method that sets something returns a new column.</p>
  *
  * @param <T> the column's type.
  * @author Max Arulananthan
@@ -92,14 +92,17 @@ public final class OutputColumn<T> {
         return new OutputColumn<>(name, type, defaultValue, language, List.of(values));
     }
 
+    /** @return the column's name. */
     public String getName() {
         return name;
     }
 
+    /** @return the column's type. */
     public Class<T> getType() {
         return type;
     }
 
+    /** @return whether the column has a value for when no row matches (it may be null). */
     public boolean hasDefault() {
         return defaultValue != NO_DEFAULT;
     }
@@ -109,10 +112,12 @@ public final class OutputColumn<T> {
         return hasDefault() ? defaultValue : null;
     }
 
+    /** @return the language of the column's script cells; null for the table's. */
     public String getLanguage() {
         return language;
     }
 
+    /** @return the only values a literal cell of the column may hold, as text; empty when any may. */
     public List<String> getAllowedValues() {
         return allowedValues;
     }

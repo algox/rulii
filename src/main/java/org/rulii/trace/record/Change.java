@@ -21,8 +21,9 @@ package org.rulii.trace.record;
  * Something an action changed: a binding it bound or whose value it changed, or an argument that did not come from
  * a binding and whose value changed during the call.
  *
- * <p>Changes are found by comparing the text of each value before and after the action, so a change that leaves
- * {@code toString()} the same is not seen, and a value whose {@code toString()} changes on its own is reported.
+ * <p>Changes are found by comparing each value before and after the action. A different object is a change when the two
+ * are not {@code equals}. The same object is a change when its hash code or its text ({@code toString()}) is different, so
+ * a change that shows in neither is not seen, and a value whose hash code or text changes on its own is reported.
  *
  * @param name the binding's name, or the parameter's name for an argument.
  * @param before the value before the action; null when the action bound it.

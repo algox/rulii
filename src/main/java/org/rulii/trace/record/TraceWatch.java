@@ -81,7 +81,7 @@ import java.util.function.Supplier;
  * @author Max Arulananthan
  * @since 2.4
  */
-public final class TraceWatch {
+public final class TraceWatch implements AutoCloseable {
 
     /** Binding for the conditions: the name of the rule, rule set or flow that runs. */
     public static final String RUN_NAME     = "runName";
@@ -164,6 +164,14 @@ public final class TraceWatch {
         ContextTracer.removeGlobalListener(watcher);
         if (marker != null) ruleContext.getContextTracer().removeCallListener(marker);
         for (RecordingSession session : left) end(session, null, null);
+    }
+
+    /**
+     * Stops watching, as {@link #stop()} does.
+     */
+    @Override
+    public void close() {
+        stop();
     }
 
     /**

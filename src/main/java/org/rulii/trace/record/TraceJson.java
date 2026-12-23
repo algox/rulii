@@ -17,6 +17,7 @@
  */
 package org.rulii.trace.record;
 
+import org.rulii.lib.json.JsonWriter;
 import org.rulii.ruleflow.command.RuleFlowCommand;
 import org.rulii.validation.RuleViolation;
 
@@ -156,7 +157,10 @@ final class TraceJson {
 
             if (!run.getHandledExceptions().isEmpty()) {
                 json.field("handledExceptions").open('[');
-                for (Exception e : run.getHandledExceptions()) json.element().exception(e);
+                for (Exception e : run.getHandledExceptions()) {
+                    json.element();
+                    json.exception(e);
+                }
                 json.close(']');
             }
 
@@ -205,55 +209,18 @@ final class TraceJson {
             json.field("name").string(argument.name());
             json.field("type").string(argument.typeName());
             json.optString("binding", argument.bindingName());
-            json.field("value").value(argument.value());
+            json.field("value");
+            json.value(argument.value());
             json.close('}');
         }
         json.close(']');
     }
 
-    /** A small JSON writer: tracks whether a comma is due; the {@code opt} methods leave out empty fields. */
-    private static final class Json {
+    /** Adds what a trace holds; the {@code opt} methods leave out empty fields. */
+    private static final class Json extends JsonWriter {
 
-        private final StringBuilder text = new StringBuilder();
-        private boolean first = true;
-
-        Json open(char c) {
-            text.append(c);
-            first = true;
-            return this;
-        }
-
-        Json close(char c) {
-            text.append(c);
-            first = false;
-            return this;
-        }
-
-        Json field(String name) {
-            if (!first) text.append(',');
-            first = false;
-            quote(name);
-            text.append(':');
-            return this;
-        }
-
-        Json element() {
-            if (!first) text.append(',');
-            first = false;
-            return this;
-        }
-
-        Json raw(String value) {
-            text.append(value);
-            first = false;
-            return this;
-        }
-
-        Json string(String value) {
-            if (value == null) return raw("null");
-            quote(value);
-            first = false;
-            return this;
+        Json() {
+            super();
         }
 
         void optString(String name, String value) {
@@ -270,62 +237,43 @@ final class TraceJson {
         }
 
         void optException(String name, Throwable e) {
-            if (e != null) field(name).exception(e);
+            if (e == null) return;
+            field(name);
+            exception(e);
         }
 
         void optValue(String name, RecordedValue value) {
-            if (value != null) field(name).value(value);
+            if (value == null) return;
+            field(name);
+            value(value);
         }
 
         void optValues(String name, Map<String, RecordedValue> values) {
             if (values == null || values.isEmpty()) return;
             field(name).open('{');
-            for (Map.Entry<String, RecordedValue> entry : values.entrySet()) field(entry.getKey()).value(entry.getValue());
+            for (Map.Entry<String, RecordedValue> entry : values.entrySet()) {
+                field(entry.getKey());
+                value(entry.getValue());
+            }
             close('}');
         }
 
-        Json exception(Throwable e) {
+        void exception(Throwable e) {
             open('{');
             field("type").string(e.getClass().getName());
             optString("message", e.getMessage());
             field("description").string(TraceText.describe(e));
-            return close('}');
+            close('}');
         }
 
-        Json value(RecordedValue value) {
+        void value(RecordedValue value) {
             open('{');
             optString("type", value.getTypeName());
             field("text").string(value.getText());
             optTrue("truncated", value.isTruncated());
             optTrue("masked", value.isMasked());
             optTrue("toStringFailed", value.isToStringFailed());
-            return close('}');
-        }
-
-        private void quote(String value) {
-            text.append('"');
-            for (int i = 0; i < value.length(); i++) {
-                char c = value.charAt(i);
-                switch (c) {
-                    case '"' -> text.append("\\\"");
-                    case '\\' -> text.append("\\\\");
-                    case '\n' -> text.append("\\n");
-                    case '\r' -> text.append("\\r");
-                    case '\t' -> text.append("\\t");
-                    case '\b' -> text.append("\\b");
-                    case '\f' -> text.append("\\f");
-                    default -> {
-                        if (c < 0x20) text.append(String.format("\\u%04x", (int) c));
-                        else text.append(c);
-                    }
-                }
-            }
-            text.append('"');
-        }
-
-        @Override
-        public String toString() {
-            return text.toString();
+            close('}');
         }
     }
 }

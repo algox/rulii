@@ -46,10 +46,12 @@ public final class Decision {
         this.matches = List.copyOf(matches);
     }
 
+    /** @return the decision table's name. */
     public String getTableName() {
         return tableName;
     }
 
+    /** @return the table's hit policy. */
     public HitPolicy getHitPolicy() {
         return hitPolicy;
     }
@@ -97,6 +99,16 @@ public final class Decision {
         return match != null ? match.get(output) : null;
     }
 
+    /**
+     * As {@link #get(String)}, with the value's type stated.
+     *
+     * @param output an output column's name.
+     * @param type   the value's type.
+     * @param <T>    the value's type.
+     * @return the value of the one match, or the default; null when there is no match.
+     * @throws IllegalStateException when several rows matched ({@link HitPolicy#COLLECT}).
+     * @throws ClassCastException    when the value is of another type.
+     */
     public <T> T get(String output, Class<T> type) {
         return type.cast(get(output));
     }

@@ -31,8 +31,9 @@ import java.util.List;
  * <p>An input cell is DMN's unary tests: {@code -} or empty (any value), a literal (equality),
  * {@code < <= > >=} and a literal, a range ({@code [1..5]}, {@code (1..5)}, {@code [1..5)}, {@code (1..5]}), a
  * comma list of those (any one), {@code not(...)} round any of them, {@code null}, or {@code = script}. A literal
- * is parsed into the column's type when the table is built; a literal holding a comma, a pipe or text that would
- * read as an operator is written in double quotes, with {@code \"} for a quote inside. An output cell is a literal,
+ * is parsed into the column's type when the table is built; a literal holding a comma or text that would read
+ * as an operator is written in double quotes, with {@code \"} for a quote inside. In a pipe grid a pipe is written
+ * {@code \|}, inside quotes too. An output cell is a literal,
  * {@code = script} or empty (null).</p>
  *
  * @author Max Arulananthan

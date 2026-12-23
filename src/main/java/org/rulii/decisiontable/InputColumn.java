@@ -28,7 +28,7 @@ import java.util.List;
  * {@link #expr(String)} a script (DMN's input expression). The value is read once per run, converted to
  * the column's type, and bound in the table's scope under the column's name, where script cells read it.
  *
- * <p>Immutable: each {@code with} method returns a new column.</p>
+ * <p>Immutable: each method that sets something returns a new column.</p>
  *
  * @param <T> the column's type.
  * @author Max Arulananthan
@@ -115,21 +115,23 @@ public final class InputColumn<T> {
         return new InputColumn<>(name, type, binding, expr, exprScript, language, List.of(values));
     }
 
+    /** @return the column's name. */
     public String getName() {
         return name;
     }
 
+    /** @return the column's type. */
     public Class<T> getType() {
         return type;
     }
 
-    /** @return the binding the value is read from; the column's name unless another was given or the value is a script. */
+    /** @return the binding the value is read from, the column's name unless another was given; null when the value is a script's. */
     public String getBinding() {
         if (expr != null || exprScript != null) return null;
         return binding != null ? binding : name;
     }
 
-    /** @return the text of the script the value comes from; null when it comes from a binding or a built Script. */
+    /** @return the text of the script the value comes from, a built {@link Script}'s included; null when it comes from a binding. */
     public String getExpr() {
         return expr != null ? expr : exprScript != null ? exprScript.getScript() : null;
     }
@@ -138,10 +140,12 @@ public final class InputColumn<T> {
         return exprScript;
     }
 
+    /** @return the language of the column's scripts; null for the table's. */
     public String getLanguage() {
         return language;
     }
 
+    /** @return the only values a literal cell of the column may hold, as text; empty when any may. */
     public List<String> getAllowedValues() {
         return allowedValues;
     }

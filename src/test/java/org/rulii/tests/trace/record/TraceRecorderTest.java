@@ -897,6 +897,51 @@ public class TraceRecorderTest {
         assertFalse(ruleContext.getContextTracer().hasCallListeners(), "nothing left registered");
     }
 
+    @Test
+    void aRecordingClosedAfterStopEndsOnce() {
+        List<RuleTrace> ended = new ArrayList<>();
+        TraceRecorder recorder = TraceRecorder.builder().standard().listener(new TraceListener() {
+            @Override
+            public void onTraceEnd(RuleTrace trace) {
+                ended.add(trace);
+            }
+        }).build();
+        RuleContext ruleContext = RuleContext.builder().build(age -> 21, log -> new StringBuilder());
+
+        RuleTrace trace;
+        try (Recording recording = recorder.attach(ruleContext)) {
+            adult().run(ruleContext);
+            trace = recording.stop();
+        }
+
+        assertEquals(1, ended.size());
+        assertSame(trace, ended.get(0));
+    }
+
+    @Test
+    void anExceptionInTheBlockStillEndsTheRecording() {
+        List<RuleTrace> ended = new ArrayList<>();
+        TraceRecorder recorder = TraceRecorder.builder().standard().listener(new TraceListener() {
+            @Override
+            public void onTraceEnd(RuleTrace trace) {
+                ended.add(trace);
+            }
+        }).build();
+        RuleContext ruleContext = RuleContext.builder().build(age -> 21, log -> new StringBuilder());
+
+        assertThrows(UnsupportedOperationException.class, () -> {
+            try (Recording recording = recorder.attach(ruleContext)) {
+                assertTrue(ruleContext.getContextTracer().hasCallListeners());
+                adult().run(ruleContext);
+                throw new UnsupportedOperationException("the code being recorded");
+            }
+        });
+
+        assertEquals(1, ended.size());
+        assertEquals(1, ended.get(0).getRuleRuns().size());
+        assertFalse(ruleContext.getContextTracer().hasCallListeners(), "nothing left registered");
+    }
+
     // --- limits, listeners, output --------------------------------------------------------------------
 
     @Test

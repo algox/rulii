@@ -35,6 +35,7 @@ import org.rulii.ruleflow.RuleFlow;
 import org.rulii.ruleset.RuleSet;
 import org.rulii.trace.coverage.BranchItem;
 import org.rulii.trace.coverage.CoverageReport;
+import org.rulii.trace.coverage.ExcludedItem;
 import org.rulii.trace.coverage.FlowItem;
 import org.rulii.trace.coverage.Measure;
 import org.rulii.trace.coverage.MemberItem;
@@ -545,6 +546,22 @@ public class RuleCoverageTest {
     }
 
     @Test
+    void withNoBranchToMeasureTheCallPathIsLeftAlone() {
+        Rule rule = adult("covNoBranch");
+        RuleFlow<?> flow = RuleFlow.builder().name("covNoBranchFlow").run(rule).build();
+
+        try (RuleCoverage coverage = RuleCoverage.builder().measure(rule, flow).start()) {
+            assertFalse(RuleContext.builder().build().getContextTracer().hasCallListeners());
+            flow.run(age -> 21);
+
+            CoverageReport report = coverage.snapshot();
+            assertEquals(1, flow(report, "covNoBranchFlow").runs());
+            assertTrue(report.isBranches());
+        }
+        assertFalse(RuleContext.builder().build().getContextTracer().hasCallListeners());
+    }
+
+    @Test
     void branchesOnListensToCallsOnlyWhileRunning() {
         RuleCoverage coverage = RuleCoverage.builder().measure(renewal()).start();
         assertTrue(RuleContext.builder().build().getContextTracer().hasCallListeners());
@@ -728,6 +745,31 @@ public class RuleCoverageTest {
             assertEquals(1, coverage.snapshot().getNotMeasured(), "an unrelated rule of the same name is counted");
         }
     }
+
+    @Test
+    void eachExcludedItemSaysWhatItIs() {
+        Rule rule = adult("covExRule");
+        RuleSet<?> set = RuleSet.builder().with("covExSet").rule(adult("covExMember")).build();
+        DecisionTable table = DecisionTable.builder().with("covExTable")
+                .input("age", Integer.class).output("rate", Integer.class).row(">= 18", 1).build();
+        RuleFlow<?> flow = RuleFlow.builder().name("covExFlow").run(rule).build();
+
+        try (RuleCoverage coverage = RuleCoverage.builder().measure(rule, set, table, flow)
+                .excludeNames("covExRule", "covExSet", "covExTable", "covExFlow").start()) {
+            CoverageReport report = coverage.snapshot();
+            assertEquals(List.of(
+                    new ExcludedItem("covExRule", ExcludedItem.Kind.RULE, "name"),
+                    new ExcludedItem("covExSet", ExcludedItem.Kind.RULE_SET, "name"),
+                    new ExcludedItem("covExTable", ExcludedItem.Kind.DECISION_TABLE, "name"),
+                    new ExcludedItem("covExFlow", ExcludedItem.Kind.RULE_FLOW, "name")), report.getExcluded());
+
+            String json = report.toJson();
+            for (String kind : List.of("rule", "ruleSet", "decisionTable", "ruleFlow")) {
+                assertTrue(json.contains("\"kind\":\"" + kind + "\""), kind + " in " + json);
+            }
+        }
+    }
+
     @Test
     void aRegistryIsMeasuredWithExclusionsAndRunsByName() {
         Rule audit = Rule.builder().name("covAudit").tags("monitoring").given(condition(() -> true)).build();

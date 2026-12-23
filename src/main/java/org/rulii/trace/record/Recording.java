@@ -18,12 +18,12 @@
 package org.rulii.trace.record;
 
 /**
- * A recording started by {@link TraceRecorder#attach}: it records until {@link #stop()}.
+ * A recording started by {@link TraceRecorder#attach}: it records until {@link #stop()}, or until it is closed.
  *
  * @author Max Arulananthan
  * @since 2.4
  */
-public final class Recording {
+public final class Recording implements AutoCloseable {
 
     private final RecordingSession session;
 
@@ -56,6 +56,15 @@ public final class Recording {
      */
     public RuleTrace stop() {
         return session.finish(null, null, false);
+    }
+
+    /**
+     * Ends the recording when it is still on, as {@link #stop()} does (the recorder's listeners get the trace); does
+     * nothing once stopped. Call it on the same thread as {@link #stop()}.
+     */
+    @Override
+    public void close() {
+        if (!isStopped()) stop();
     }
 
     @Override
