@@ -23,7 +23,9 @@ import org.rulii.bind.Bindings;
 import org.rulii.context.RuleContext;
 import org.rulii.rule.Rule;
 import org.rulii.ruleset.RuleSet;
+import org.rulii.validation.RuleViolation;
 import org.rulii.validation.RuleViolations;
+import org.rulii.validation.ValidationRuleBuilder;
 import org.rulii.validation.rules.binding.MustBeDefinedRule;
 import org.rulii.validation.rules.binding.MustNotBeDefinedRule;
 import org.rulii.validation.rules.future.FutureValidationRule;
@@ -37,6 +39,8 @@ import org.rulii.validation.rules.pattern.PatternValidationRule;
 import org.rulii.validation.rules.size.SizeValidationRule;
 
 import java.util.Date;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 import static org.rulii.model.condition.Conditions.condition;
 import static org.rulii.validation.rules.Validators.binding;
@@ -283,5 +287,28 @@ public class ValidationTest {
 
         rule.run(RuleContext.builder().with(bindings).build());
         Assertions.assertEquals(1, errors.size());
+    }
+
+    /**
+     * A condition may take the engine's own objects; the violation lists the values that were checked. The message
+     * still counts every parameter, so {1} is the second one.
+     */
+    @Test
+    public void aViolationLeavesOutTheEnginesObjects() {
+        Rule rule = new ValidationRuleBuilder("adultCheck", condition(
+                (RuleContext ctx, Bindings all, RuleViolations soFar, Integer age, String name) -> age >= 18))
+                .errorCode("age.min").errorMessage("${age} is below 18, {3}").build();
+
+        RuleViolations violations = new RuleViolations();
+        rule.run(age -> 17, name -> null, ruleViolations -> violations);
+
+        RuleViolation violation = violations.getViolation(0);
+        Map<String, Object> expected = new LinkedHashMap<>();
+        expected.put("age", 17);
+        expected.put("name", null);
+        Assertions.assertEquals(expected, violation.getParameterValues());
+        Assertions.assertEquals("17 is below 18, 17", violation.getErrorMessage());
+        Assertions.assertEquals("adultCheck", violation.getRuleName());
+        Assertions.assertEquals("age.min", violation.getErrorCode());
     }
 }

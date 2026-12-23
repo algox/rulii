@@ -21,6 +21,7 @@ import org.rulii.annotation.Given;
 import org.rulii.annotation.Otherwise;
 import org.rulii.annotation.Param;
 import org.rulii.annotation.Rule;
+import org.rulii.bind.Bindings;
 import org.rulii.bind.match.MatchByNameThenTypeMatchingStrategy;
 import org.rulii.bind.match.ParameterMatch;
 import org.rulii.context.RuleContext;
@@ -29,6 +30,7 @@ import org.rulii.model.UnrulyException;
 import org.rulii.model.condition.Condition;
 import org.rulii.util.RuleUtils;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -76,17 +78,27 @@ public class SuppliedValidationRule extends ValidationRule {
 
         List<ParameterMatch> matches = ruleContext.getParameterResolver().match(condition.getDefinition(),
                 ruleContext.getBindings(), ruleContext.getMatchingStrategy(), ruleContext.getObjectFactory());
-        List<Object> values = ruleContext.getParameterResolver().resolve(matches, condition.getDefinition(),
+        List<Object> arguments = ruleContext.getParameterResolver().resolve(matches, condition.getDefinition(),
                 ruleContext.getBindings(), ruleContext.getMatchingStrategy(), ruleContext.getConverterRegistry(),
                 ruleContext.getObjectFactory());
-        Map<String, Object> params = RuleUtils.convert(matches, values);
+        Map<String, Object> params = RuleUtils.convert(matches, arguments);
         RuleViolationBuilder builder = RuleViolation.builder().with(this);
 
         for (Map.Entry<String, Object> entry : params.entrySet()) {
             builder.param(entry.getKey(), entry.getValue());
         }
 
-        ruleViolations.add(builder.build(ruleContext));
+        // The message counts every parameter of the condition ({0}, {1}); the violation keeps the values checked,
+        // not the engine's own objects: a script condition always takes the RuleContext.
+        RuleViolation violation = builder.build(ruleContext);
+        Map<String, Object> values = new LinkedHashMap<>(params);
+        values.values().removeIf(SuppliedValidationRule::isEngineObject);
+        ruleViolations.add(new RuleViolation(violation.getRuleName(), violation.getErrorCode(), violation.getSeverity(),
+                violation.getErrorMessage(), values));
+    }
+
+    private static boolean isEngineObject(Object value) {
+        return value instanceof RuleContext || value instanceof Bindings || value instanceof RuleViolations;
     }
 
 }

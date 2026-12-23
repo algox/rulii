@@ -48,6 +48,8 @@
 #### Validation
 - `tags(Collection<String>)` on the validation rule builders (`ValueValidationRuleBuilder`), as on the rule, rule set, rule flow and decision table builders, which already had it.
 - **Behaviour change:** `NaN` (a `Double` or `Float`) fails `min`, `max`, `decimalMin`, `decimalMax`, `positive`, `positiveOrZero`, `negative` and `negativeOrZero`, with a violation, as the text "NaN" already did. `min`, `max`, `decimalMin` and `decimalMax` used to pass it; the four sign rules failed the run with a `NullPointerException` from `NumberComparator.signum(Number)`, which now returns `null` for `NaN` as its javadoc says. Infinity is unchanged.
+- **Behaviour change:** the violation of a validation rule built from a condition no longer lists the engine's objects the condition takes (`RuleContext`, `Bindings`, `RuleViolations`) among its parameters. A script condition always takes the `RuleContext`, so each of its violations carried the whole context. Messages are unchanged, positions such as `{1}` included.
+- `MaxValidationRule.DEFAULT_MESSAGE` read "must not be less than or equal to", the inverse of the check; it now reads "must not be greater than", as `decimalMax`'s does. The check is unchanged; code that compares the default message needs the new text.
 - `StartsWithValidationRule.toString()` names itself (it printed `EndsWithValidationRule{...}`).
 
 #### Scripting
