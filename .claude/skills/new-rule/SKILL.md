@@ -12,6 +12,14 @@ A Rule is an **if / then / otherwise** construct: a Condition that is tested, on
 
 ---
 
+Before writing several rules, look at what they have in common:
+
+- **They differ only in their values** (bands, rates, codes): write a decision table instead, `/new-decision-table`.
+- **They check input and report what is wrong**: use the built-in validators, or `/new-validation-rule` for one of your own.
+- **They have to run in an order, with branches**: put them in a flow, `/new-ruleflow`.
+
+---
+
 ## 1. Minimal Rule (lambda-based)
 
 ```java
@@ -205,7 +213,30 @@ rule.run(age -> 25, name -> "Alice");
 
 ---
 
-## 8. Adding tracing
+## 8. Conditions and actions from a script
+
+```java
+Condition fromScript = Condition.builder().build(
+        Script.builder().<Boolean>build("java", "import java.time.LocalDate; !ctx.day.isBefore(LocalDate.of(2027, 1, 1))"));
+
+Rule rule = Rule.builder().name("fromNewYear").given(fromScript).build();
+rule.run(day -> LocalDate.of(2027, 2, 1));      // PASS
+```
+
+A script reads the bindings under `ctx`. `java` needs Janino on the classpath, `js` GraalJS. A `java` script may start with
+`import` declarations (2.4). Functions that several `js` scripts share are declared once, before the scripts run (2.4):
+
+```java
+ScriptProcessorManager.getInstance().init("js", "function percentOf(v, p) { return v * p / 100; }");
+
+Condition large = Condition.builder().build(Script.builder().<Boolean>build("js", "percentOf(ctx.total, 10) > 50"));
+```
+
+---
+
+## 9. Adding tracing
+
+To see what a rule did and with which values, record the run: `/debug-rule`. A listener is for following an application while it runs:
 
 ```java
 Tracer tracer = Tracer.builder().build();

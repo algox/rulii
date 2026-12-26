@@ -8,6 +8,9 @@ user-invocable: true
 
 Use this guide when the user asks to create, design, or explain a RuleSet.
 
+If the rules differ only in their values (bands, rates, codes) and one of them decides, write a decision table instead:
+`/new-decision-table`.
+
 ## 1. Minimal RuleSet
 
 ```java
@@ -37,6 +40,7 @@ RuleSet.builder()
   .with(name)                     // required — name must match [a-zA-Z$_][a-zA-Z0-9$_]*
   .with(name, description)        // optional description
   .description(...)               // set/override description after .with()
+  .category("Pricing").tags("a")  // to find it in the registry
   .param(name, Type.class)        // declare required input (validated before run)
   .param(name, Type.class, false) // optional input
   .param(name, Type.class, defaultValueFunction) // optional with default
@@ -120,9 +124,9 @@ Custom stop condition. Name the parameter `ruleSetStatus`, the reserved binding 
 .stopCondition(condition((RuleSetExecutionStatus ruleSetStatus) -> ruleSetStatus.getFailed().size() >= 1))
 ```
 
-> The built-in `stopWhen...`/`stopOn...` conditions find the status by type. In a RuleSet that runs inside
-> another RuleSet (a rule action calling `inner.run(ruleContext)`) two statuses are visible and they throw
-> `BindingException: Multiple matches found`. Use a custom condition with the parameter named `ruleSetStatus` there.
+> With another parameter name the status is found by type. In a RuleSet that runs inside another RuleSet (a rule action
+> calling `inner.run(ruleContext)`) two statuses are visible, and that fails with "Multiple matches found". The built-in
+> `stopWhen...`/`stopOn...` conditions work there since 2.4.
 
 Use `RuleSetConditions` as **preConditions** too:
 
@@ -243,7 +247,7 @@ future.thenAccept(status -> System.out.println("Passed: " + status.getPassed().s
 
 ```java
 // Build from an existing RuleSet. Copies name, description, params, hooks, result extractor,
-// error handler and rules. Category and tags are not copied: set them again.
+// error handler and rules, and since 2.4 category and tags (tags(...) adds to them).
 RuleSetBuilder copy = RuleSet.builder().with(existingRuleSet);
 
 // Add or replace rules, then rebuild

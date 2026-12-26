@@ -113,6 +113,23 @@ required param throws `UnrulyException`.
 registry class (`Class<?>` — looked up in `RuleRegistry` at run time). `apply()` takes a
 `Function<?>`, `execute()` an `Action`.
 
+A decision table (2.4) is a step like a rule set. Its result is a `Decision`:
+
+```java
+DecisionTable discount = DecisionTable.builder().with("discount")
+        .input("total", Integer.class)
+        .output("percent", Integer.class)
+        .row(">= 100", "10")
+        .row("-", "0")
+        .build();
+
+RuleFlow<Integer> quote = RuleFlow.builder().name("quote")
+        .param("total", Integer.class)
+        .run(discount, spec -> spec.as("decision"))
+        .returning(function((Decision decision) -> decision.get("percent", Integer.class)))
+        .build();
+```
+
 Step configuration lives in the spec consumer — there are no top-level `as()`/`with()` methods:
 
 ```java
@@ -184,7 +201,18 @@ exception is bound as `"ex"`. What happens after the body has run depends on the
 // A handler body runs in its own scope: a binding it creates is gone when the body ends.
 // Set a binding the flow declared earlier (.bind("handled", false)), or use a side effect.
 .onException(Exception.class, b -> b.execute(action((Bindings bindings) -> bindings.setValue("handled", true))))
+
+// Flow-level, and the flow ends here, with this result: the next steps would work on half a result
+.onException(Exception.class, b -> b
+        .execute(action((Exception ex) -> log.error("quote failed", ex)))
+        .exit(function(() -> "FAILED")))
 ```
+
+**Decide for every flow-level handler whether the flow should go on, and write the `exit` when it should not.** Nothing fails
+when it is missing: the flow returns a result worked out without the failed step.
+
+A handled exception does not reach the caller. A `RuleFlowListener` hears it (`onRuleFlowExceptionHandled`, since 2.4 also when
+the handler exits), and a recorded trace says `handled 1 exception`.
 
 If neither handler matches, the exception propagates out of `run()`.
 
@@ -279,7 +307,7 @@ public abstract class MyBaseBuilder<SELF extends MyBaseBuilder<SELF>>
 }
 ```
 
-See `src/test/java/org/rulii/tests/ruleflow/CustomRuleFlowTest.java` for a working example.
+See `src/test/java/org/rulii/tests/ruleflow/CustomRuleFlowTest.java` in the rulii project for a working example.
 
 ---
 
@@ -303,6 +331,8 @@ See `src/test/java/org/rulii/tests/ruleflow/CustomRuleFlowTest.java` for a worki
 | `.bind("items", new ArrayList<>())` expecting a fresh value per run | `bind(name, value)` takes the value once, when the flow is built: every run (and every thread) shares that object. A lambda is evaluated on each run: `.bind(items -> new ArrayList<String>())` |
 
 ## Reference tests
+
+In the rulii project (https://github.com/algox/rulii):
 
 - `src/test/java/org/rulii/tests/ruleflow/RuleFlowTest.java` — 129 tests covering every construct
 - `src/test/java/org/rulii/tests/ruleflow/RuleFlowTracerTest.java` — tracer/listener integration

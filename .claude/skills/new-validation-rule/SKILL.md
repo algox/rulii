@@ -8,6 +8,9 @@ user-invocable: true
 
 Use this guide when the user asks to create a custom validation rule that integrates with the `ValueValidationRule` framework (writes violations to `RuleViolations`, supports type checking, severity, error codes).
 
+For a check with one expression and no builder of its own, a rule file is less work: `validationRule` in `/new-yaml-rules` (rulii-spring).
+In an application, use a package of your own instead of `org.rulii.validation.rules`.
+
 This guide covers creating the rule and its builder only. It does NOT add it to `Validators`.
 
 ---
