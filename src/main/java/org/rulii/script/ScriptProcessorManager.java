@@ -239,6 +239,70 @@ public final class ScriptProcessorManager {
     }
 
     /**
+     * Adds an init script to a scripting language: common functions, written once, that every script of that
+     * language can call from then on.
+     * <pre>{@code
+     * manager.init("js", "const round2 = v => Math.round(v * 100) / 100;");
+     * Function.builder().build(Script.builder().build("js", "round2(ctx.price * 1.2)"));
+     * }</pre>
+     *
+     * <p>A second init script for a language adds to the first. The languages that support them are the ones whose
+     * factory is {@link InitScriptEnabled}. GraalJS ({@code js}) supports them: the init script is
+     * a script of its own, run in the scope of each evaluation before the evaluated script. The rule bindings are not
+     * there while it runs; a function it defines sees them when it is called. So does Spring Expression Language
+     * (rulii-spring), where it names a class of static methods. Any other language refuses them.
+     *
+     * <p>In GraalJS the init script runs again for every evaluation, unless the factory reuses contexts (then once in
+     * each context). Declare its functions with {@code const}, as above, so that no script can replace them. Keep it
+     * to functions and constants: work done at its top level is repeated, and a variable it
+     * changes later (a counter) starts over with each evaluation, or, with reuse, lives as long as the context.
+     * A script should not declare a name an init script declares: without context reuse that is an error, with reuse
+     * the script's own is used for that script.
+     *
+     * <p>The init script is compiled and tried here, so one that does not work fails this call and changes nothing.
+     * It is kept by the factory registered for the language at the time: register a factory of your own before.
+     * Give the language's own name ({@code js}), not an alias: after a factory of your own has replaced the stock
+     * one, an alias still leads to the old factory, and no script runs with an init script added there.
+     *
+     * <p>Like the factory registrations, init scripts are process-wide state. Every script of the language sees them,
+     * those of other teams in the same application included, whether contexts are reused or not. To keep yours apart,
+     * register a factory under a language name of your own and add them to that.
+     *
+     * @param languageName the language name; must not be empty.
+     * @param script the init script; must not be empty.
+     * @throws UnrulyException if no factory or engine is available for the language, the language has no init
+     *                         scripts, or this one does not work.
+     * @since 2.4
+     */
+    public void init(String languageName, String script) {
+        Assert.hasText(languageName, "languageName cannot be empty.");
+        InitScriptEnabled factory = requireInitScriptEnabled(languageName);
+        factory.init(Script.builder().build(languageName, script));
+    }
+
+    /**
+     * Takes out every init script of a scripting language, whoever added it.
+     *
+     * @param languageName the language name; must not be empty.
+     * @throws UnrulyException if no factory or engine is available for the language, or it does not support init scripts.
+     * @since 2.4
+     */
+    public void clearInit(String languageName) {
+        Assert.hasText(languageName, "languageName cannot be empty.");
+        requireInitScriptEnabled(languageName).clearInit();
+    }
+
+    private InitScriptEnabled requireInitScriptEnabled(String languageName) {
+        ScriptProcessorFactory factory = getScriptProcessorFactory(languageName);
+
+        if (factory == null) throw new UnrulyException("No ScriptProcessorFactory found for language: " + languageName);
+        if (factory instanceof InitScriptEnabled enabled) return enabled;
+
+        throw new UnrulyException("Scripting language [" + languageName + "] does not support init scripts: its factory ["
+                + factory.getClass().getName() + "] is not InitScriptEnabled.");
+    }
+
+    /**
      * Returns the names of the scripting languages a script can be compiled in right now: the
      * language name of every registered (or service-loaded) factory, plus the language name of
      * every JSR-223 engine the JVM's {@link ScriptEngineManager} reports that no registered factory

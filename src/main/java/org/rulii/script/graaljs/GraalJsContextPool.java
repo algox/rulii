@@ -18,10 +18,15 @@
 package org.rulii.script.graaljs;
 
 import org.graalvm.polyglot.Context;
+import org.graalvm.polyglot.PolyglotException;
 import org.graalvm.polyglot.Value;
 import org.rulii.lib.spring.util.Assert;
+import org.rulii.script.EvaluationException;
+import org.rulii.script.Script;
 
+import javax.script.ScriptException;
 import java.util.Deque;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -82,6 +87,7 @@ final class GraalJsContextPool {
             "})()";
 
     private final Supplier<Context> contexts;
+    private final Supplier<List<Script<?>>> inits;
     private final String bindingsName;
     private final GraalJsPoolOptions options;
     private final long idleTimeoutNanos;
@@ -101,15 +107,18 @@ final class GraalJsContextPool {
 
     /**
      * @param contexts creates a new context; called whenever an evaluation finds none idle.
+     * @param inits the init scripts, run in each new context.
      * @param bindingsName the name scripts know the rule bindings by.
      * @param options how the contexts are kept.
      */
-    GraalJsContextPool(Supplier<Context> contexts, String bindingsName, GraalJsPoolOptions options) {
+    GraalJsContextPool(Supplier<Context> contexts, Supplier<List<Script<?>>> inits, String bindingsName, GraalJsPoolOptions options) {
         super();
         Assert.notNull(contexts, "contexts cannot be null.");
+        Assert.notNull(inits, "inits cannot be null.");
         Assert.hasText(bindingsName, "bindingsName cannot be empty.");
         Assert.notNull(options, "options cannot be null.");
         this.contexts = contexts;
+        this.inits = inits;
         this.bindingsName = bindingsName;
         this.options = options;
         this.idleTimeoutNanos = options.idleTimeout().toNanos();
@@ -248,17 +257,33 @@ final class GraalJsContextPool {
     }
 
     private Entry newEntry() {
+        // Read before the init scripts are: a context created while one is added belongs to the generation retired then.
+        int current = generation.get();
         Context context = contexts.get();
 
         try {
+            // Before the global object is remembered: what they define is part of a new context.
+            for (Script<?> script : inits.get()) runInit(context, script);
+
             Value runner = context.eval("js", RUNNER);
             Value globals = context.eval("js", GLOBALS);
-            Entry result = new Entry(context, runner, globals.getMember("count"), globals.getMember("reset"), generation.get());
+            Entry result = new Entry(context, runner, globals.getMember("count"), globals.getMember("reset"), current);
             created.increment();
             return result;
         } catch (RuntimeException e) {
             context.close();
             throw e;
+        }
+    }
+
+    /** Runs an init script in a context. */
+    static void runInit(Context context, Script<?> script) {
+        try {
+            context.eval("js", script.getScript());
+        } catch (PolyglotException e) {
+            // Reported as it is without reuse.
+            ScriptException reported = GraalJsScriptProcessor.toScriptException(e);
+            throw new EvaluationException(script.getScript(), reported.getMessage(), reported);
         }
     }
 

@@ -41,6 +41,7 @@ import java.nio.charset.StandardCharsets;
  *   <li>Each block statement in the (pre-processed) source is parsed by Janino's {@link Parser}
  *       and then passed through {@link ASTMutator}, which rewrites every {@code ctx.<name>}
  *       binding access into an explicit {@link Bindings} API call.</li>
+ *   <li>{@code import} declarations at the start of the script are kept as they are.</li>
  *   <li>The rewritten statements are serialised back to source text and handed to Janino's
  *       {@link ScriptEvaluator}, which compiles them to bytecode and exposes a single
  *       {@code evaluate(Object[])} entry point.</li>
@@ -124,11 +125,12 @@ public class JaninoScriptCompiler implements ScriptCompiler {
             Scanner scanner = new Scanner("Script.java", new ByteArrayInputStream(source.getBytes(StandardCharsets.UTF_8)));
             Parser parser = new Parser(scanner);
 
-            while (parser.peek("import")) {
-                parser.parseImportDeclaration();
-            }
-
             ByteArrayOutputStream translatedStream = new ByteArrayOutputStream();
+
+            while (parser.peek("import")) {
+                translatedStream.write(parser.parseImportDeclaration().toString().getBytes(StandardCharsets.UTF_8));
+                translatedStream.write(System.lineSeparator().getBytes(StandardCharsets.UTF_8));
+            }
 
             while (!parser.peek(TokenType.END_OF_INPUT)) {
                 Java.BlockStatement blockStatement = parser.parseBlockStatement();

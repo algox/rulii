@@ -24,6 +24,9 @@ import org.graalvm.polyglot.Engine;
 import org.graalvm.polyglot.HostAccess;
 import org.rulii.lib.spring.util.Assert;
 import org.rulii.lib.spring.util.ClassUtils;
+import org.rulii.model.UnrulyException;
+import org.rulii.script.InitScriptEnabled;
+import org.rulii.script.Script;
 import org.rulii.script.ScriptCompiler;
 import org.rulii.script.ScriptOptions;
 import org.rulii.script.ScriptProcessor;
@@ -77,7 +80,7 @@ import java.util.List;
  * @see JSR223ScriptProcessor
  * @see JSR223ScriptCompiler
  */
-public class    GraalJsScriptProcessorFactory implements ScriptProcessorFactory, AutoCloseable {
+public class    GraalJsScriptProcessorFactory implements ScriptProcessorFactory, InitScriptEnabled, AutoCloseable {
 
     /** Default language name used to register and look up this factory: {@value}. */
     public static final String LANGUAGE_NAME = "js";
@@ -96,6 +99,8 @@ public class    GraalJsScriptProcessorFactory implements ScriptProcessorFactory,
 
     private final String languageName;
     private final String bindingsName;
+    // The init scripts, in the order they were added. Replaced, never changed: evaluations read it as it is.
+    private volatile List<Script<?>> inits = List.of();
     // Null unless this factory reuses contexts.
     private final GraalJsPoolOptions poolOptions;
     // Created when the first processor is asked for, so that a factory that is never used creates no context.
@@ -236,7 +241,7 @@ public class    GraalJsScriptProcessorFactory implements ScriptProcessorFactory,
 
                 if (result == null) {
                     pooledEngine = createEngine();
-                    result = new GraalJsContextPool(GraalJsScriptProcessorFactory::createContext, bindingsName, poolOptions);
+                    result = new GraalJsContextPool(GraalJsScriptProcessorFactory::createContext, () -> inits, bindingsName, poolOptions);
                     pool = result;
                 }
             }
@@ -280,6 +285,43 @@ public class    GraalJsScriptProcessorFactory implements ScriptProcessorFactory,
     }
 
     /**
+     * {@inheritDoc}
+     *
+     * <p>With {@link #isReuseContexts() reuse} an init script runs once in each context instead of once in each
+     * evaluation; the contexts created before it was added are retired. A script that replaces a function an init
+     * script declared with {@code function} ({@code round2 = ...}) then replaces it for the scripts that later run in
+     * the same context, as it does with a built-in. Declared with {@code const} it cannot be replaced: the script
+     * fails. A text that is here already is not added again.
+     */
+    @Override
+    public synchronized void init(Script<?> script) {
+        Assert.notNull(script, "script cannot be null.");
+
+        if (!languageName.equals(script.getLanguageName())) throw new UnrulyException("An init script of language ["
+                + languageName + "] cannot be written in [" + script.getLanguageName() + "].");
+
+        for (Script<?> existing : inits) {
+            if (existing.getScript().equals(script.getScript())) return;
+        }
+
+        List<Script<?>> result = new ArrayList<>(inits);
+        result.add(script);
+        // Throws when they do not work together, before anything has changed.
+        try (Context context = createContext()) {
+            for (Script<?> each : result) GraalJsContextPool.runInit(context, each);
+        }
+
+        inits = List.copyOf(result);
+        discardContexts();
+    }
+
+    @Override
+    public synchronized void clearInit() {
+        inits = List.of();
+        discardContexts();
+    }
+
+    /**
      * A new processor. Without reuse it has a {@link GraalJSScriptEngine} of its own, which it evaluates through.
      * The processors of a factory that {@link #isReuseContexts() reuses contexts} evaluate in the pool's contexts
      * instead, so they share one engine object, the one {@link JSR223ScriptProcessor#getScriptEngine()} answers
@@ -290,7 +332,8 @@ public class    GraalJsScriptProcessorFactory implements ScriptProcessorFactory,
         GraalJsContextPool contexts = pool();
 
         // Without reuse a processor evaluates through its engine and needs one of its own.
-        return new GraalJsScriptProcessor(contexts != null ? pooledEngine : createEngine(), languageName, bindingsName, contexts);
+        return new GraalJsScriptProcessor(contexts != null ? pooledEngine : createEngine(), languageName, bindingsName, contexts,
+                () -> inits);
     }
 
     @Override

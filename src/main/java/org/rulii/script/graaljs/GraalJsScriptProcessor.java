@@ -28,10 +28,15 @@ import org.rulii.lib.spring.util.Assert;
 import org.rulii.model.UnrulyException;
 import org.rulii.script.EvaluationException;
 import org.rulii.script.Script;
+import org.rulii.script.jsr223.JSR223Script;
 import org.rulii.script.jsr223.JSR223ScriptProcessor;
 
+import javax.script.Bindings;
 import javax.script.ScriptContext;
 import javax.script.ScriptException;
+import javax.script.SimpleScriptContext;
+import java.util.List;
+import java.util.function.Supplier;
 
 /**
  * {@link JSR223ScriptProcessor} specialised for GraalJS.
@@ -56,6 +61,7 @@ public class GraalJsScriptProcessor extends JSR223ScriptProcessor {
 
     // Null unless the factory reuses contexts.
     private final GraalJsContextPool pool;
+    private final Supplier<List<Script<?>>> inits;
 
     /**
      * Creates a processor over the given GraalJS engine.
@@ -66,7 +72,7 @@ public class GraalJsScriptProcessor extends JSR223ScriptProcessor {
      *                     {@link org.rulii.script.ScriptOptions#DEFAULT}.
      */
     public GraalJsScriptProcessor(GraalJSScriptEngine scriptEngine, String languageName, String bindingsName) {
-        this(scriptEngine, languageName, bindingsName, null);
+        this(scriptEngine, languageName, bindingsName, null, List::of);
     }
 
     /**
@@ -77,10 +83,13 @@ public class GraalJsScriptProcessor extends JSR223ScriptProcessor {
      * @param languageName override for the language name, or {@code null} to use the engine's default.
      * @param bindingsName override for the bindings variable name, or {@code null} to use the default.
      * @param pool the contexts to evaluate in, or {@code null} for a new context per evaluation.
+     * @param inits the init scripts to run in a new context; the pool runs them itself in the contexts it creates.
      */
-    GraalJsScriptProcessor(GraalJSScriptEngine scriptEngine, String languageName, String bindingsName, GraalJsContextPool pool) {
+    GraalJsScriptProcessor(GraalJSScriptEngine scriptEngine, String languageName, String bindingsName, GraalJsContextPool pool,
+                           Supplier<List<Script<?>>> inits) {
         super(scriptEngine, languageName, bindingsName);
         this.pool = pool;
+        this.inits = inits;
     }
 
     /**
@@ -128,6 +137,38 @@ public class GraalJsScriptProcessor extends JSR223ScriptProcessor {
     }
 
     /**
+     * {@inheritDoc}
+     *
+     * <p>Init scripts run in the new context first, before the rule bindings are put in it.
+     */
+    @Override
+    protected ScriptContext buildContext(RuleContext context) {
+        List<Script<?>> scripts = inits.get();
+        if (scripts.isEmpty()) return super.buildContext(context);
+
+        ScriptContext result = createContext(scripts);
+        result.getBindings(ScriptContext.ENGINE_SCOPE).put(getBindingsName(), context.getBindings().asMap());
+        return result;
+    }
+
+    private ScriptContext createContext(List<Script<?>> scripts) {
+        ScriptContext result = new SimpleScriptContext();
+        Bindings scriptBindings = getScriptEngine().createBindings();
+        result.setBindings(scriptBindings, ScriptContext.ENGINE_SCOPE);
+
+        for (Script<?> script : scripts) {
+            try {
+                ((JSR223Script<?>) script).getCompiledScript().eval(result);
+            } catch (Exception e) {
+                releaseContext(result);
+                throw new EvaluationException(script.getScript(), e.getMessage(), e);
+            }
+        }
+
+        return result;
+    }
+
+    /**
      * Returns {@code true} unless GraalJS reports {@code result} as a guest (JavaScript) value.
      *
      * <p>If the classification itself fails for any reason the answer is {@code false}: keeping
@@ -149,7 +190,7 @@ public class GraalJsScriptProcessor extends JSR223ScriptProcessor {
      * The failure as {@code GraalJSScriptEngine} reports one: a host exception as the cause, a JavaScript error with
      * the place it happened in the script.
      */
-    private static ScriptException toScriptException(PolyglotException e) {
+    static ScriptException toScriptException(PolyglotException e) {
         if (e.isHostException()) {
             Throwable host = e.asHostException();
             ScriptException result = new ScriptException(host instanceof Exception ? (Exception) host : new Exception(host));
