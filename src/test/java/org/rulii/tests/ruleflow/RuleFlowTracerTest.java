@@ -31,6 +31,7 @@ import org.rulii.ruleflow.command.RuleFlowCommand;
 import org.rulii.trace.Tracer;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -53,7 +54,7 @@ public class RuleFlowTracerTest {
         super();
     }
 
-    private RuleContext contextWithListener(RuleFlowListener listener) {
+    private static RuleContext contextWithListener(RuleFlowListener listener) {
         Tracer tracer = Tracer.builder().build();
         tracer.addListener(listener);
         return RuleContext.builder()
@@ -469,6 +470,65 @@ public class RuleFlowTracerTest {
 
         // The recovered step reports "handled" rather than "executed"; the flow then ends normally.
         assertEquals(List.of("handled:false", "executed", "result"), events);
+    }
+
+    /** A handler that ends the flow has handled the exception too; one that fails has not. */
+    @Test
+    public void testExceptionHandled_whateverTheEndOfTheHandler() {
+        Rule badRule = Rule.builder().name("bad")
+                .then(action(() -> { throw new UnrulyException("boom"); })).build();
+
+        RuleFlow<?> globalExit = RuleFlow.builder().name("globalExit").run(badRule).execute(action(() -> {}))
+                .onException(UnrulyException.class, b -> b.exit(function(() -> "stopped"))).build();
+        assertEquals(List.of("handled:false", "exit:stopped", "end"), events(globalExit));
+
+        RuleFlow<?> stepExit = RuleFlow.builder().name("stepExit")
+                .run(badRule, spec -> spec.onException(UnrulyException.class, b -> b.exit(function(() -> "stopped"))))
+                .execute(action(() -> {})).build();
+        assertEquals(List.of("handled:true", "exit:stopped", "end"), events(stepExit));
+
+        RuleFlow<?> conditionalExit = RuleFlow.builder().name("conditionalExit").run(badRule)
+                .onException(UnrulyException.class, b -> b.when(condition(() -> true), then -> then.exit(function(() -> "stopped")))).build();
+        assertEquals(List.of("handled:false", "exit:stopped", "end"), events(conditionalExit));
+
+        RuleFlow<?> background = RuleFlow.builder().name("background")
+                .asyncRun(badRule, spec -> spec.as("later").onException(UnrulyException.class, b -> b.exit(function(() -> "stopped"))))
+                .await("later").build();
+        assertEquals(List.of("handled:true", "exit:stopped", "end"), events(background));
+
+        RuleFlow<?> failing = RuleFlow.builder().name("failing").run(badRule)
+                .onException(UnrulyException.class, b -> b.execute(action(() -> { throw new UnrulyException("again"); }))).build();
+        assertEquals(List.of("error", "end"), events(failing));
+    }
+
+    private static List<String> events(RuleFlow<?> flow) {
+        List<String> events = Collections.synchronizedList(new ArrayList<>());
+        try {
+            flow.run(contextWithListener(new RuleFlowListener() {
+                @Override
+                public void onRuleFlowExceptionHandled(RuleFlow<?> ruleFlow, Exception e, boolean stepLevel) {
+                    events.add("handled:" + stepLevel);
+                }
+
+                @Override
+                public void onRuleFlowEarlyExit(RuleFlow<?> ruleFlow, Object result) {
+                    events.add("exit:" + result);
+                }
+
+                @Override
+                public void onRuleFlowError(RuleFlow<?> ruleFlow, Exception e) {
+                    events.add("error");
+                }
+
+                @Override
+                public void onRuleFlowEnd(RuleFlow<?> ruleFlow, NamedScope ruleFlowScope) {
+                    events.add("end");
+                }
+            }));
+        } catch (UnrulyException e) {
+            // in the events
+        }
+        return events;
     }
 
     // =========================================================================

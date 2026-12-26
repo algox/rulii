@@ -61,7 +61,8 @@ public interface RuleFlowListener {
 
     /**
      * Invoked when an exception thrown by a step is successfully handled by
-     * a step-level or flow-level exception handler.
+     * a step-level or flow-level exception handler: when the handler has completed, or ends the
+     * flow with {@code exit()}. In that case {@link #onRuleFlowEarlyExit} follows.
      *
      * @param ruleFlow  the owning flow; never null.
      * @param e the exception that was caught; never null.

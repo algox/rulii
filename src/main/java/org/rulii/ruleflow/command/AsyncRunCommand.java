@@ -179,8 +179,8 @@ public class AsyncRunCommand implements RuleFlowCommand {
 
         if (handler != null) {
             RuleFlowExecutionContext continuationCtx = ctx.withRuleContext(effectiveCtx);
-            handler.handleException(causeEx, continuationCtx);
-            ctx.getRuleContext().getTracer().fireOnRuleFlowExceptionHandled(ctx.getRuleFlow(), causeEx, stepLevel);
+            handler.handleException(causeEx, continuationCtx, () ->
+                    ctx.getRuleContext().getTracer().fireOnRuleFlowExceptionHandled(ctx.getRuleFlow(), causeEx, stepLevel));
             return null;
         }
 

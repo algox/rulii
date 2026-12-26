@@ -109,6 +109,28 @@ public class RuleFlowExceptionHandler {
         }
     }
 
+    /**
+     * Handles the exception as {@link #handleException(Exception, RuleFlowExecutionContext)} does and says so: once the
+     * body has completed, and when it ends the flow with {@code exit()}, which is a way of handling it too. A body that
+     * fails has handled nothing.
+     *
+     * @param e       the caught exception; must not be null.
+     * @param ctx     the current execution context; must not be null.
+     * @param handled tells the listeners; must not be null.
+     */
+    public void handleException(Exception e, RuleFlowExecutionContext ctx, java.lang.Runnable handled) {
+        Assert.notNull(handled, "handled cannot be null.");
+
+        try {
+            handleException(e, ctx);
+        } catch (RuleFlowReturn exit) {
+            handled.run();
+            throw exit;
+        }
+
+        handled.run();
+    }
+
     void setBody(List<RuleFlowCommand> body) {
         Assert.notNull(body, "body cannot be null.");
         this.body = Collections.unmodifiableList(body);

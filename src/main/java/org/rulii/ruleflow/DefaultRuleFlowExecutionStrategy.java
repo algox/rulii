@@ -37,7 +37,8 @@ import org.rulii.ruleflow.command.RuleFlowCommand;
  *   <li>Commands are iterated; {@code fireOnRuleFlowCommandExecuted} fires after each one
  *       that completes normally. A command whose failure the flow-level handler matches fires
  *       {@code fireOnRuleFlowExceptionHandled} instead once the handler body completes, and the
- *       iteration continues with the next top-level command.</li>
+ *       iteration continues with the next top-level command. A handler body that exits fires it too,
+ *       before the early exit.</li>
  *   <li>Result is extracted; {@code fireOnRuleFlowResult} fires if an extractor was set.</li>
  *   <li>{@code runFinalizer()} fires {@code fireOnRuleFlowFinalizer} — always runs when
  *       command iteration started.</li>
@@ -116,8 +117,8 @@ class DefaultRuleFlowExecutionStrategy<T> extends RuleFlowExecutionStrategyTempl
             RuleFlowExceptionHandler globalHandler = order.getGlobalHandler();
             if (globalHandler == null || !globalHandler.canHandle(e)) throw e;
 
-            globalHandler.handleException(e, ctx);
-            ctx.getRuleContext().getTracer().fireOnRuleFlowExceptionHandled(order, e, false);
+            globalHandler.handleException(e, ctx, () ->
+                    ctx.getRuleContext().getTracer().fireOnRuleFlowExceptionHandled(order, e, false));
             return;
         }
 

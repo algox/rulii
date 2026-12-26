@@ -139,8 +139,8 @@ public class RunCommand implements RuleFlowCommand {
     private boolean handleException(UnrulyException e, RuleFlowExecutionContext ctx) {
 
         if (exceptionHandler != null && exceptionHandler.canHandle(e)) {
-            exceptionHandler.handleException(e, ctx);
-            ctx.getRuleContext().getTracer().fireOnRuleFlowExceptionHandled(ctx.getRuleFlow(), e, true);
+            exceptionHandler.handleException(e, ctx, () ->
+                    ctx.getRuleContext().getTracer().fireOnRuleFlowExceptionHandled(ctx.getRuleFlow(), e, true));
             return true;
         }
 
