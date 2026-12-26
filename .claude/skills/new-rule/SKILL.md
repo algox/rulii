@@ -14,7 +14,8 @@ A Rule is an **if / then / otherwise** construct: a Condition that is tested, on
 
 Before writing several rules, look at what they have in common:
 
-- **They differ only in their values** (bands, rates, codes): write a decision table instead, `/new-decision-table`.
+- **They look at the same facts, and one of them decides** (eligibility, routing, approvals, rates): write a decision table
+  instead, with its rows in a CSV or Markdown file, `/new-decision-table`.
 - **They check input and report what is wrong**: use the built-in validators, or `/new-validation-rule` for one of your own.
 - **They have to run in an order, with branches**: put them in a flow, `/new-ruleflow`.
 

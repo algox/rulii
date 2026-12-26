@@ -8,8 +8,8 @@ user-invocable: true
 
 Use this guide when the user asks to create, design, or explain a RuleSet.
 
-If the rules differ only in their values (bands, rates, codes) and one of them decides, write a decision table instead:
-`/new-decision-table`.
+If the rules look at the same facts and one of them decides (eligibility, routing, approvals, rates), write a decision table
+instead, with its rows in a CSV or Markdown file: `/new-decision-table`.
 
 ## 1. Minimal RuleSet
 
