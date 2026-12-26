@@ -3,7 +3,7 @@
 
 # _rulii_
 **A lightweight, lambda-based business rule engine for Java 17+** <br/>
-<sub> _100% Java_ &middot; _Zero dependencies_ &middot; _Declarative & Functional_ &middot; _RuleFlow orchestration_ &middot; _48 built-in validators_ &middot; _Scripting support_ &middot; _Spring support_ </sub>
+<sub> _100% Java_ &middot; _Zero dependencies_ &middot; _Declarative & Functional_ &middot; _Decision tables_ &middot; _RuleFlow orchestration_ &middot; _48 built-in validators_ &middot; _Scripting support_ &middot; _Spring support_ </sub>
 
 ---
 
@@ -62,12 +62,15 @@ the classpath is rulii.
 - [Quick Start](#quick-start)
 - [What is it?](#what-is-it)
 - [Why rulii?](#why-rulii)
+- [What's New in 2.4.0](#whats-new-in-240)
 - [Getting Started](#getting-started)
 - [Writing Rules](#writing-rules)
 - [Writing RuleSets](#writing-rulesets)
+- [Writing Decision Tables](#writing-decision-tables)
 - [Writing RuleFlows](#writing-ruleflows)
 - [Built-in Validators](#built-in-validators)
 - [Scripting Support](#scripting-support)
+- [Testing Rules](#testing-rules)
 - [Spring Integration](#spring-integration)
 - [Claude Code Skills](#claude-code-skills)
 - [Documentation](#documentation)
@@ -98,13 +101,33 @@ change has a large blast radius. rulii gives them a place of their own.
 - **Predictable.** Rules run in the order you give them. No inference engine decides what fires next.
 - **One engine for rules, flows and validation.** Rule sets, rule flows and Bean Validation constraints all run on
   the same engine.
-- **Visible.** [rulii-explorer](https://github.com/algox/rulii-explorer) shows every rule, rule set and flow of a
-  running application in plain English, with its flowchart.
+- **Visible.** [rulii-explorer](https://github.com/algox/rulii-explorer) shows every rule, rule set, decision table and
+  flow of a running application in plain English.
 
-rulii does not do inference and has no decision tables. If you need those, Drools is the right tool.
+rulii does not do inference, and it does not read DMN models. If you need those, Drools is the right tool.
 
 The full story, and how rulii compares with plain Java, Drools, Easy Rules and Hibernate Validator, is on the
 [Why rulii](https://rulii.org/why/) page.
+
+---
+
+## What's New in 2.4.0
+
+- **Decision tables.** When several facts together decide the answer, write the cases as rows, and keep them in a CSV or
+  Markdown file. See [Writing Decision Tables](#writing-decision-tables).
+- **A test kit.** [rulii-test](https://github.com/algox/rulii-test) is a new library: assertions on what happened inside
+  a run, test cases as a table, and which rules your tests never tried. See [Testing Rules](#testing-rules).
+- **A trace recorder.** `TraceRecorder` records a run as a tree: what ran, with which values, and what it changed. A watch
+  records only the runs you choose, for production.
+- **Rules in YAML and metrics**, with [rulii-spring](https://github.com/algox/rulii-spring).
+- **Functions that scripts share**, declared once with `ScriptProcessorManager.init(...)`, and `import` in Java scripts.
+
+A few things behave differently: `NaN` fails the numeric validators, an apostrophe in a message is just text, and
+`ctx.x += 5` in a Java script no longer compiles (it used to set `x` to 5). The [changelog](change-log.md) lists them all.
+
+> **Coming from 2.2 or earlier?** A rule flow goes on after its flow-level exception handler (since 2.3.0). Nothing
+> fails: the flow returns a result worked out without the step that failed. Look at your handlers, and end them with
+> `exit()` where the next steps make no sense.
 
 ---
 
@@ -125,7 +148,7 @@ implementation 'org.rulii:rulii:2.3.0'
 ```
 
 **Using more than one rulii library?** Import the [rulii-bom](https://github.com/algox/rulii-bom) once and
-drop the versions. It pins a matching set of rulii, rulii-spring, rulii-bean-validation and rulii-explorer:
+drop the versions. It pins a matching set of all the rulii libraries:
 
 ```xml
 <dependencyManagement>
@@ -247,6 +270,44 @@ parameters. State it with `resultExtractor(Class, Function)` or `resultType(Type
 from the extractor's declared return type, a rule set without an extractor returns its `RuleSetExecutionStatus`,
 and a script or generic lambda leaves it unknown. The type is a declaration, not a cast: nothing is converted at
 run time, but a stated type that contradicts the extractor fails at `build()`.
+
+---
+
+## Writing Decision Tables
+
+**New in 2.4.0** — a `DecisionTable` holds one row for each case, the conditions on the left and the results on the right.
+The builder has the columns, a file has the rows:
+
+```java
+DecisionTable shipping = DecisionTable.builder()
+    .with("shipping")
+    .hitPolicy(HitPolicy.UNIQUE)
+    .input("country", String.class)
+    .input("member", Boolean.class)
+    .input("total", BigDecimal.class)
+    .output("carrier", String.class)
+    .output("fee", BigDecimal.class)
+    .rowsFrom("classpath:pricing/shipping.md")      // or a .csv
+    .build();
+
+Decision decision = shipping.run(country -> "CA", member -> false, total -> new BigDecimal("150"));
+decision.get("carrier");                            // "GROUND"
+```
+
+`shipping.md`:
+
+```markdown
+| id     | country     | member | total  | carrier | fee   |
+|--------|-------------|--------|--------|---------|-------|
+| member | CA, US      | true   | -      | EXPRESS | 0.00  |
+| free   | CA, US      | false  | >= 100 | GROUND  | 0.00  |
+| home   | CA, US      | false  | < 100  | GROUND  | 9.90  |
+| abroad | not(CA, US) | -      | -      | AIR     | 24.90 |
+```
+
+Mistakes in a cell, and rows that overlap, are found when the table is built. A table is a `RuleSet`, so it runs in a flow
+and is listed in the registry like one. The [documentation](https://rulii.org/core/decision-tables/) has the cells, the hit
+policies and what happens when no row matches.
 
 ---
 
@@ -486,6 +547,29 @@ the worked example.
 
 ---
 
+## Testing Rules
+
+A rule set can return the right answer for the wrong reason. [rulii-test](https://github.com/algox/rulii-test) runs your rules
+and records what each of them did:
+
+```java
+RuleTrace trace = Ruler.run(leaveRequest, days -> 7, balance -> 3, noticeDays -> 30, teamAway -> 0);
+
+assertThat(trace).threw(ValidationException.class).hasViolation("leave.balance");
+assertThat(trace).rule("balanceCovers").failed().ranOtherwise();
+```
+
+The recording is part of rulii itself. When a rule says something you did not expect, print the run:
+
+```java
+TraceRecorder recorder = TraceRecorder.builder().standard().values(true).build();
+System.out.println(recorder.run(shipping, country -> "CA", member -> false, total -> new BigDecimal("150")));
+```
+
+See [Testing](https://rulii.org/testing/recorded-runs/) and the [trace recorder](https://rulii.org/advanced/trace-recorder/).
+
+---
+
 ## Spring Integration
 
 [rulii-spring](https://github.com/algox/rulii-spring) brings rulii into the Spring ecosystem:
@@ -495,11 +579,13 @@ the worked example.
 - Spring-managed beans injected directly into rules
 - Externalize rule messages via `application.yaml` / `application.properties`
 - Default parameter values using Spring's conversion system
-- Rules, RuleSets and RuleFlows declared in XML, with SpEL, JavaScript or Java expressions, `${property:default}`
-  placeholders, and `category` / `tags` attributes
+- Rules, RuleSets, decision tables and RuleFlows declared in YAML, JSON or XML, with SpEL, JavaScript or Java expressions,
+  `${property:default}` placeholders, categories and tags
+- Metrics of your rules through Micrometer
 
 [rulii-explorer](https://github.com/algox/rulii-explorer) adds a read-only Actuator endpoint and a browser UI that
-browses, searches and visualises the rules, rule sets and rule flows of a running Spring Boot application.
+browses, searches and visualises the rules, rule sets, decision tables and rule flows of a running application. It can also
+be served without Spring Boot.
 
 **Maven**
 ```xml
@@ -589,10 +675,11 @@ npm install -g @anthropic-ai/claude-code
 | Section | Pages |
 |---|---|
 | **Getting Started** | [Introduction](https://rulii.org/getting-started/introduction/) · [Installation](https://rulii.org/getting-started/installation/) · [Core Concepts](https://rulii.org/getting-started/core-concepts/) · [What's New](https://rulii.org/getting-started/whats-new/) |
-| **Core** | [Bindings](https://rulii.org/core/bindings/) · [Rules (Functional)](https://rulii.org/core/lambda-rules/) · [Rules (Declarative)](https://rulii.org/core/annotation-rules/) · [RuleSets](https://rulii.org/core/rulesets/) |
+| **Core** | [Bindings](https://rulii.org/core/bindings/) · [Rules (Functional)](https://rulii.org/core/lambda-rules/) · [Rules (Declarative)](https://rulii.org/core/annotation-rules/) · [RuleSets](https://rulii.org/core/rulesets/) · [Decision Tables](https://rulii.org/core/decision-tables/) · [RuleFlows](https://rulii.org/core/ruleflow/) |
 | **Validation** | [Built-in Validators](https://rulii.org/validation/validation-rules/) · [RuleViolations](https://rulii.org/validation/rule-violations/) · [Custom Validation](https://rulii.org/validation/custom-validation/) |
-| **Advanced** | [Condition Composition](https://rulii.org/advanced/condition-composition/) · [Scripting](https://rulii.org/advanced/scripting/) · [Async Execution](https://rulii.org/advanced/async-execution/) · [Rule Tracing](https://rulii.org/advanced/rule-tracing/) |
-| **Spring** | [Spring Introduction](https://rulii.org/spring/introduction/) · [Auto-Configuration](https://rulii.org/spring/auto-configuration/) · [Rule Scanning](https://rulii.org/spring/rule-scanning/) |
+| **Advanced** | [Condition Composition](https://rulii.org/advanced/condition-composition/) · [Scripting](https://rulii.org/advanced/scripting/) · [Async Execution](https://rulii.org/advanced/async-execution/) · [Rule Tracing](https://rulii.org/advanced/rule-tracing/) · [Trace Recorder](https://rulii.org/advanced/trace-recorder/) |
+| **Testing** | [Recorded Runs](https://rulii.org/testing/recorded-runs/) · [Scenario Tables](https://rulii.org/testing/scenario-tables/) · [Rule Coverage](https://rulii.org/testing/rule-coverage/) |
+| **Spring** | [Spring Introduction](https://rulii.org/spring/introduction/) · [Auto-Configuration](https://rulii.org/spring/auto-configuration/) · [Rule Scanning](https://rulii.org/spring/rule-scanning/) · [Rules in YAML](https://rulii.org/spring/yaml-rules/) · [Metrics](https://rulii.org/spring/metrics/) |
 
 ---
 
