@@ -164,14 +164,14 @@ public sealed class RuleSetRun extends TraceEntry permits DecisionTableRun {
     }
 
     @Override
-    String details() {
+    String details(MaskedTexts masks) {
         StringBuilder result = new StringBuilder();
         if (inputCheck != null && !inputCheck.passed()) append(result, "input check failed");
         if (Boolean.FALSE.equals(preCondition)) append(result, "pre-condition false");
         if (initializerRun) append(result, "initializer ran");
         if (stoppedAfter != null) append(result, "stopped after " + stoppedAfter.getName());
         if (finalizerRun) append(result, "finalizer ran");
-        appendEnd(result);
+        appendEnd(result, masks);
         return result.toString();
     }
 

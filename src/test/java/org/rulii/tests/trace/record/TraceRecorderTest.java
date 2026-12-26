@@ -48,6 +48,8 @@ import org.rulii.trace.record.TraceInfo;
 import org.rulii.trace.record.TraceListener;
 import org.rulii.trace.record.TraceNode;
 import org.rulii.trace.record.TraceRecorder;
+import org.rulii.trace.record.TraceRecorderBuilder;
+import org.rulii.trace.record.TraceWatch;
 import org.rulii.validation.RuleViolations;
 import org.rulii.validation.Severity;
 import org.rulii.validation.rules.Validators;
@@ -1023,6 +1025,118 @@ public class TraceRecorderTest {
         assertEquals(1, (int) trace.getBindings().getValue("x", Integer.class));
         assertNotNull(trace.getDecisionTableRuns().get(0).getDecision());
         assertNull(VALUES.run(table, x -> 1).getBindings(), "no references: no bindings");
+    }
+
+    /** The printed trace and the JSON, for each of values off and on. */
+    private static void assertHidden(String secret, java.util.function.Function<TraceRecorder, RuleTrace> work,
+                                     java.util.function.UnaryOperator<TraceRecorderBuilder> masks) {
+        for (boolean values : new boolean[] {false, true}) {
+            RuleTrace open = work.apply(TraceRecorder.builder().standard().values(values).build());
+            assertTrue((open + open.toJson()).contains(secret), "says it without the mask, values " + values + ": " + open);
+            RuleTrace trace = work.apply(masks.apply(TraceRecorder.builder().standard().values(values)).build());
+            assertFalse(trace.toString().contains(secret), trace.toString());
+            assertFalse(trace.toJson().contains(secret), trace.toJson());
+            assertTrue((trace + trace.toJson()).contains(RecordedValue.MASK), trace.toString());
+        }
+    }
+
+    @Test
+    void anExceptionMessageDoesNotShowAMaskedValue() {
+        Rule rule = Rule.builder().name("login").given(condition((String password) -> {
+            throw new IllegalStateException("Wrong password " + password);
+        })).build();
+
+        assertHidden("hunter2", r -> r.run(rule, password -> "hunter2"), b -> b.mask("password"));
+        assertHidden("hunter2", r -> r.capture(() -> rule.run(password -> "hunter2")), b -> b.mask("password"));
+        assertHidden("hunter2", r -> r.run(rule, password -> "hunter2"), b -> b.maskType(String.class));
+        assertHidden("hunter2", r -> r.run(rule, secret -> "hunter2"), b -> b.mask("secret"));
+    }
+
+    @Test
+    void aMessageOfAParameterThatMatchedTwiceDoesNotShowAMaskedValue() {
+        Rule rule = Rule.builder().name("login").given(condition((String text) -> true)).build();
+
+        assertHidden("hunter2", r -> r.capture(() -> rule.run(password -> "hunter2", other -> "x")), b -> b.mask("password"));
+    }
+
+    @Test
+    void aViolationDoesNotShowAMaskedValue() {
+        RuleSet<?> checks = RuleSet.builder().with("checks").validating()
+                .rule(Validators.email(Validators.binding("email")).build()).build();
+
+        assertHidden("ann.example", r -> r.run(checks, email -> "ann.example"), b -> b.mask("email"));
+        assertHidden("ann.example", r -> r.capture(() -> checks.run(email -> "ann.example")), b -> b.mask("email"));
+    }
+
+    @Test
+    void aFlowsHandledExceptionDoesNotShowAMaskedValue() {
+        Rule rule = Rule.builder().name("login").given(condition((String password) -> {
+            throw new IllegalStateException("Wrong password " + password);
+        })).build();
+        RuleFlow<?> flow = RuleFlow.builder().name("flow").run(rule)
+                .onException(Exception.class, h -> h.execute(action((Exception ex) -> {}))).build();
+
+        assertHidden("hunter2", r -> r.run(flow, password -> "hunter2"), b -> b.mask("password"));
+    }
+
+    @Test
+    void aWatchedTraceDoesNotShowAMaskedValue() {
+        Rule rule = Rule.builder().name("login").given(condition((String text) -> true)).build();
+        Rule outer = Rule.builder().name("outer").given(condition(() -> true))
+                .then(action(() -> rule.run(password -> "hunter2", other -> "x"))).build();
+        List<RuleTrace> traces = new ArrayList<>();
+        TraceRecorder recorder = TraceRecorder.builder().standard().mask("password").listener(new TraceListener() {
+            @Override
+            public void onTraceEnd(RuleTrace trace) {
+                traces.add(trace);
+            }
+        }).build();
+
+        try (TraceWatch ignored = recorder.watch().start()) {
+            assertThrows(UnrulyException.class, outer::run);
+        }
+
+        assertEquals(1, traces.size());
+        assertTrue(traces.get(0).toString().contains("value = ****"), traces.get(0).toString());
+        assertFalse(traces.get(0).toString().contains("hunter2"), traces.get(0).toString());
+        assertFalse(traces.get(0).toJson().contains("hunter2"), traces.get(0).toJson());
+    }
+
+    @Test
+    void aShortMaskedValueIsHiddenAsAWordOnlyAndTheExceptionIsLeftAlone() {
+        Rule rule = Rule.builder().name("rule17").given(condition((Integer pin) -> {
+            throw new IllegalStateException("pin 17, not 170 or x17: [17]");
+        })).build();
+
+        RuleTrace trace = TraceRecorder.builder().standard().mask("pin").build().run(rule, pin -> 17);
+
+        assertTrue(trace.toString().contains("Rule(rule17)"), trace.toString());
+        assertTrue(trace.toString().contains("pin ****, not 170 or x17: [****]"), trace.toString());
+        assertEquals("pin 17, not 170 or x17: [17]", trace.getException().getCause().getCause().getMessage());
+    }
+
+    @Test
+    void withTooManyMaskedValuesWholeMessagesAreHidden() {
+        RuleContext ruleContext = RuleContext.builder().build(Bindings.builder().standard());
+        Rule rule = Rule.builder().name("login").given(condition((String password) -> {
+            if (password.equals("p1100")) throw new IllegalStateException("Wrong: " + password);
+            return true;
+        })).build();
+        Recording recording = TraceRecorder.builder().standard().mask("password").build().attach(ruleContext);
+        ruleContext.getBindings().bind("password", "p0");
+        for (int i = 0; i <= 1_100; i++) {
+            ruleContext.getBindings().setValue("password", "p" + i);
+            try {
+                rule.run(ruleContext);
+            } catch (UnrulyException e) {
+                assertEquals(1_100, i);
+            }
+        }
+
+        RuleTrace trace = recording.stop();
+
+        assertFalse(trace.toString().contains("p1100"));
+        assertTrue(trace.toString().contains("error: UnrulyException: **** <- IllegalStateException: ****"));
     }
 
     @Test

@@ -104,8 +104,8 @@ public final class DecisionTableRun extends RuleSetRun {
     }
 
     @Override
-    String details() {
-        StringBuilder result = new StringBuilder(super.details());
+    String details(MaskedTexts masks) {
+        StringBuilder result = new StringBuilder(super.details(masks));
         if (decided) {
             if (defaultUsed) append(result, "default used");
             else if (matchedRows.isEmpty()) append(result, "no row matched");

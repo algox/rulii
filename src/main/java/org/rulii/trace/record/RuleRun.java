@@ -141,7 +141,7 @@ public final class RuleRun extends TraceEntry {
     }
 
     @Override
-    String details() {
+    String details(MaskedTexts masks) {
         StringBuilder result = new StringBuilder();
         if (Boolean.FALSE.equals(preCondition)) append(result, "pre-condition false");
         if (thenRun) append(result, "then ran");
@@ -149,7 +149,7 @@ public final class RuleRun extends TraceEntry {
         int added = violations.size();
         if (added > 0) append(result, added + (added == 1 ? " violation: " : " violations: ")
                 + String.join(", ", violations.stream().map(RuleViolation::getErrorCode).toList()));
-        appendEnd(result);
+        appendEnd(result, masks);
         return result.toString();
     }
 

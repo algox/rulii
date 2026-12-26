@@ -48,8 +48,8 @@ final class TraceJson {
         super();
     }
 
-    static String write(RuleTrace trace) {
-        Json json = new Json();
+    static String write(RuleTrace trace, MaskedTexts masks) {
+        Json json = new Json(masks);
         json.open('{');
         json.field("format").string(RuleTrace.JSON_FORMAT);
         json.field("id").raw(Long.toString(trace.getInfo().id()));
@@ -186,7 +186,7 @@ final class TraceJson {
             json.field("ruleName").string(violation.getRuleName());
             json.field("errorCode").string(violation.getErrorCode());
             json.optString("severity", violation.getSeverity() == null ? null : String.valueOf(violation.getSeverity()));
-            json.optString("message", violation.getErrorMessage());
+            json.optString("message", MaskedTexts.hide(json.masks, violation.getErrorMessage()));
             json.close('}');
         }
         json.close(']');
@@ -219,8 +219,11 @@ final class TraceJson {
     /** Adds what a trace holds; the {@code opt} methods leave out empty fields. */
     private static final class Json extends JsonWriter {
 
-        Json() {
+        private final MaskedTexts masks;
+
+        Json(MaskedTexts masks) {
             super();
+            this.masks = masks;
         }
 
         void optString(String name, String value) {
@@ -261,8 +264,8 @@ final class TraceJson {
         void exception(Throwable e) {
             open('{');
             field("type").string(e.getClass().getName());
-            optString("message", e.getMessage());
-            field("description").string(TraceText.describe(e));
+            optString("message", MaskedTexts.hide(masks, e.getMessage()));
+            field("description").string(TraceText.describe(e, masks));
             close('}');
         }
 

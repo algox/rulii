@@ -59,11 +59,12 @@ public final class RuleTrace {
     private final Map<String, RecordedValue> endBindings;
     private final boolean valuesRecorded;
     private final boolean truncated;
+    private final MaskedTexts masks;
 
     RuleTrace(TraceInfo info, Duration duration, List<TraceNode> roots, Object result, RecordedValue resultValue,
               Exception exception, List<RuleViolation> violations, Bindings bindings,
               Map<String, RecordedValue> startBindings, Map<String, RecordedValue> endBindings,
-              boolean valuesRecorded, boolean truncated) {
+              boolean valuesRecorded, boolean truncated, MaskedTexts masks) {
         super();
         this.info = info;
         this.duration = duration;
@@ -77,6 +78,7 @@ public final class RuleTrace {
         this.endBindings = readOnly(endBindings);
         this.valuesRecorded = valuesRecorded;
         this.truncated = truncated;
+        this.masks = masks;
     }
 
     private static Map<String, RecordedValue> readOnly(Map<String, RecordedValue> values) {
@@ -264,7 +266,7 @@ public final class RuleTrace {
      * @return the trace as JSON (format {@value #JSON_FORMAT}).
      */
     public String toJson() {
-        return TraceJson.write(this);
+        return TraceJson.write(this, masks);
     }
 
     /**
@@ -274,7 +276,7 @@ public final class RuleTrace {
      */
     @Override
     public String toString() {
-        return TraceText.print(this);
+        return TraceText.print(this, masks);
     }
 
     private <T extends TraceNode> List<T> all(Class<T> type) {

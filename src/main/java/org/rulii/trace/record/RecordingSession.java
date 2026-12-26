@@ -99,6 +99,8 @@ final class RecordingSession implements CallListener {
     private static final int GROUP = 3;
 
     private final TraceRecorder recorder;
+    /** The masked values seen, to hide them in messages; null when the recorder masks nothing. */
+    private final MaskedTexts masks;
     private final TraceInfo info;
     private final TraceNode.Clock clock;
     private final RuleContext ruleContext;
@@ -117,6 +119,7 @@ final class RecordingSession implements CallListener {
     RecordingSession(TraceRecorder recorder, TraceInfo.Mode mode, RuleContext ruleContext, String name) {
         super();
         this.recorder = recorder;
+        this.masks = recorder.isMasking() ? new MaskedTexts(recorder) : null;
         this.ruleContext = ruleContext;
         Instant now = Instant.now();
         this.clock = new TraceNode.Clock(now, System.nanoTime());
@@ -142,6 +145,7 @@ final class RecordingSession implements CallListener {
             }
         }
 
+        if (masks != null && ruleContext != null) masks.see(ruleContext);
         // Where the run starts from: taken once, before anything runs.
         if (recorder.isValues() && ruleContext != null) startBindings = recorded(snapshot(ruleContext));
         active = true;
@@ -186,7 +190,7 @@ final class RecordingSession implements CallListener {
 
         Duration duration = Duration.ofNanos(System.nanoTime() - clock.startNanos());
         RecordedValue resultValue = keepResult && recorder.isValues() && exception == null
-                ? recorder.record(null, result) : null;
+                ? record(null, result) : null;
         Bindings bindings = recorder.isReferences() && ruleContext != null ? ruleContext.getBindings() : null;
         Map<String, RecordedValue> endBindings = recorder.isValues() && ruleContext != null
                 ? recorded(snapshot(ruleContext)) : null;
@@ -202,7 +206,7 @@ final class RecordingSession implements CallListener {
         if (violations == null) violations = addedByRules(top);
 
         return new RuleTrace(info, duration, top, keepResult ? result : null, resultValue, exception,
-                violations, bindings, startBindings, endBindings, recorder.isValues(), truncated);
+                violations, bindings, startBindings, endBindings, recorder.isValues(), truncated, masks);
     }
 
     /** Gives the completed trace to the listeners. */
@@ -536,7 +540,7 @@ final class RecordingSession implements CallListener {
     public void onRuleFlowEarlyExit(RuleFlow<?> ruleFlow, Object result) {
         ThreadState state = admit();
         if (state != null && openFlow(state, ruleFlow) instanceof RuleFlowRun run) {
-            run.exitEarly(recorder.isValues() ? recorder.record(null, result) : null);
+            run.exitEarly(recorder.isValues() ? record(null, result) : null);
         }
     }
 
@@ -591,12 +595,21 @@ final class RecordingSession implements CallListener {
     // Calls
 
     @Override
+    public void onRunStart(RuleContext ruleContext, Runnable<?> runnable) {
+        if (admit() != null && masks != null) masks.see(ruleContext);
+    }
+
+    @Override
     public void onCallStart(RuleContext ruleContext, Runnable<?> runnable, List<ParameterMatch> matches,
                             List<Object> values) {
         ThreadState state = admit();
         if (state == null) return;
         Frame top = state.frames.peek();
         watchViolations(top, ruleContext);
+        if (masks != null) {
+            masks.see(ruleContext);
+            masks.see(matches, values);
+        }
         if (!recorder.isValues()) return;
 
         TraceNode parent = top == null ? null : top.attachTo;
@@ -648,7 +661,7 @@ final class RecordingSession implements CallListener {
 
         if (frame.node instanceof Call call) {
             if (exception != null) call.setException(exception);
-            else if (!(runnable instanceof Action)) call.setResult(recorder.record(null, result));
+            else if (!(runnable instanceof Action)) call.setResult(record(null, result));
             if (frame.before != null) call.setChanges(changes(frame));
             call.finish();
         }
@@ -712,8 +725,8 @@ final class RecordingSession implements CallListener {
             String itemName = command.getElementBindingName();
             List<Argument> arguments = List.of(
                     new Argument("index", int.class.getName(), ForEachCommand.INDEX_BINDING_NAME,
-                            recorder.record("index", index)),
-                    new Argument(itemName, Object.class.getName(), itemName, recorder.record(itemName, item)));
+                            record("index", index)),
+                    new Argument(itemName, Object.class.getName(), itemName, record(itemName, item)));
             Call call = new Call(CallKind.ITERATION, "iteration", arguments, clock);
             add(call, parent, depth);
             state.frames.push(new Frame(GROUP, command, call, call, depth, false, false));
@@ -750,7 +763,7 @@ final class RecordingSession implements CallListener {
 
             if (frame.node instanceof Call call) {
                 Map<String, RecordedValue> recorded = new LinkedHashMap<>();
-                reads.forEach((name, value) -> recorded.put(name, recorder.record(name, value)));
+                reads.forEach((name, value) -> recorded.put(name, record(name, value)));
                 call.setScript(script.getLanguageName(), script.getScript(), recorded);
             }
 
@@ -772,7 +785,7 @@ final class RecordingSession implements CallListener {
                 boolean bound = bindings.contains(name);
                 Object value = bound ? bindings.getValue(name) : null;
                 inputs.add(new Argument(name, parameter.type().getName(), bound ? name : null,
-                        recorder.record(name, value)));
+                        record(name, value)));
             }
         }
 
@@ -804,12 +817,12 @@ final class RecordingSession implements CallListener {
             if (frame.type == ENTRY && frame.node instanceof DecisionTableRun run) {
                 boolean values = recorder.isValues();
                 Map<String, RecordedValue> recordedInputs = new LinkedHashMap<>();
-                if (values) inputs.forEach((name, value) -> recordedInputs.put(name, recorder.record(name, value)));
+                if (values) inputs.forEach((name, value) -> recordedInputs.put(name, record(name, value)));
                 List<DecisionTableRun.MatchedRow> rows = new ArrayList<>();
 
                 for (Match match : decision.getMatches()) {
                     Map<String, RecordedValue> outputs = new LinkedHashMap<>();
-                    if (values) match.getOutputs().forEach((name, value) -> outputs.put(name, recorder.record(name, value)));
+                    if (values) match.getOutputs().forEach((name, value) -> outputs.put(name, record(name, value)));
                     rows.add(new DecisionTableRun.MatchedRow(match.getRowNumber(), match.getRowId(), match.getRuleName(),
                             Collections.unmodifiableMap(outputs)));
                 }
@@ -866,6 +879,11 @@ final class RecordingSession implements CallListener {
 
     // Values
 
+    private RecordedValue record(String name, Object value) {
+        if (masks != null) masks.see(name, value);
+        return recorder.record(name, value, masks);
+    }
+
     private List<Argument> arguments(List<ParameterMatch> matches, List<Object> values) {
         List<Argument> result = new ArrayList<>(matches.size());
 
@@ -878,7 +896,7 @@ final class RecordingSession implements CallListener {
             String maskName = bindingName != null && recorder.getMaskedNames().contains(bindingName)
                     ? bindingName : definition.getName();
             result.add(new Argument(definition.getName(), definition.getType().getTypeName(), bindingName,
-                    recorder.record(maskName, value)));
+                    record(maskName, value)));
         }
 
         return result;
@@ -913,7 +931,7 @@ final class RecordingSession implements CallListener {
         } catch (RuntimeException e) {
             hash = null;    // no hash: the text decides
         }
-        return new Seen(value, recorder.record(name, value), hash);
+        return new Seen(value, record(name, value), hash);
     }
 
     /**
@@ -1195,6 +1213,7 @@ final class RecordingSession implements CallListener {
         @Override public void onRuleFlowResult(RuleFlow<?> ruleFlow, Function<?> resultExtractor) { mark(); }
         @Override public void onRuleFlowError(RuleFlow<?> ruleFlow, Exception e) { mark(); }
         @Override public void onRuleFlowEnd(RuleFlow<?> ruleFlow, NamedScope ruleFlowScope) { mark(); }
+        @Override public void onRunStart(RuleContext ruleContext, Runnable<?> runnable) { mark(); }
         @Override public void onCallStart(RuleContext ruleContext, Runnable<?> runnable, List<ParameterMatch> matches, List<Object> values) { mark(); }
         @Override public void onCallEnd(RuleContext ruleContext, Runnable<?> runnable, Object result, Exception exception) { mark(); }
         @Override public void onScriptReads(RuleContext ruleContext, Script<?> script, Map<String, Object> reads) { mark(); }

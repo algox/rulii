@@ -19,6 +19,7 @@ package org.rulii.trace.record;
 
 import org.rulii.bind.Bindings;
 import org.rulii.context.RuleContext;
+import org.rulii.validation.RuleViolation;
 import org.rulii.validation.RuleViolations;
 
 import java.util.Arrays;
@@ -65,9 +66,10 @@ public final class RecordedValue {
      * @param masked whether to hide it.
      * @param maxLength the longest text kept.
      * @param keepReference whether to keep the value itself.
+     * @param masks the masked values to hide in the text of an exception or a violation; null for none.
      * @return the recorded value; never null.
      */
-    static RecordedValue of(Object value, boolean masked, int maxLength, boolean keepReference) {
+    static RecordedValue of(Object value, boolean masked, int maxLength, boolean keepReference, MaskedTexts masks) {
         if (value == null) return NULL;
         String typeName = value.getClass().getName();
         if (masked) return new RecordedValue(typeName, MASK, false, false, true, false, null);
@@ -83,6 +85,8 @@ public final class RecordedValue {
             failed = true;
         }
 
+        // An exception or a violation (a handler's argument, say) may quote a masked value.
+        if (failed || value instanceof Throwable || value instanceof RuleViolation) text = MaskedTexts.hide(masks, text);
         boolean truncated = text.length() > maxLength;
         if (truncated) text = text.substring(0, maxLength);
         boolean textual = !failed && (value instanceof CharSequence || value instanceof Character);

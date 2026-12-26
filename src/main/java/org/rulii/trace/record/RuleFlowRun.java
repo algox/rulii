@@ -143,14 +143,14 @@ public final class RuleFlowRun extends TraceEntry {
     }
 
     @Override
-    String details() {
+    String details(MaskedTexts masks) {
         StringBuilder result = new StringBuilder();
         if (inputCheck != null && !inputCheck.passed()) append(result, "input check failed");
         if (earlyExit) append(result, "exited early");
         if (finalizerRun) append(result, "finalizer ran");
         int handled = handledExceptions.size();
         if (handled > 0) append(result, "handled " + handled + (handled == 1 ? " exception" : " exceptions"));
-        appendEnd(result);
+        appendEnd(result, masks);
         return result.toString();
     }
 

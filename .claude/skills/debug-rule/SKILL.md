@@ -1,12 +1,47 @@
 ---
 name: debug-rule
-description: Diagnostic guide for troubleshooting rulii rules that aren't firing, returning unexpected PASS/FAIL/SKIP, or throwing exceptions — covers bindings, types, scope, tracing, and validation violations
+description: Diagnostic guide for troubleshooting rulii rules that aren't firing, returning unexpected PASS/FAIL/SKIP, or throwing exceptions — start from a recorded trace; covers bindings, types, scope, listeners, and validation violations
 user-invocable: true
 ---
 
 # Debugging a Rule in rulii
 
 Use this guide when a rule is not behaving as expected: wrong result, unexpected SKIP, missing violation, or an exception.
+
+---
+
+## Start here — record the run and read it
+
+Do not guess and do not add print statements first. Run the same thing through a `TraceRecorder` (rulii 2.4) and read what
+happened, with every value:
+
+```java
+import org.rulii.trace.record.RuleTrace;
+import org.rulii.trace.record.TraceRecorder;
+
+TraceRecorder recorder = TraceRecorder.builder().standard().values(true).build();
+
+RuleTrace trace = recorder.run(ruleSet, age -> 17, email -> "ann");    // a rule, rule set, decision table or flow
+System.out.println(trace);
+
+RuleTrace fromService = recorder.capture(() -> orderService.price(order));   // whatever rules your own code runs
+```
+
+`run(...)` does not throw what the rules throw: it is in `trace.getException()`, and in the printed trace. Then look for these:
+
+| In the trace | What it means | Go to |
+|---|---|---|
+| `SKIPPED  emailValid  (pre-condition false)`, `preCondition checkType(...) -> false` | the value has a type the validator does not check | Step 2 |
+| `condition apply(age=17) -> false` | the condition saw 17: the value is wrong, or the rule is | Step 3 |
+| `condition apply(age=null (default))` | no binding for the parameter `age`, by name or by type | Step 4 |
+| `condition apply(age=20 (from agee))` | matched **by type** with a binding of another name. It works until a second binding of that type appears | Step 4 |
+| `Multiple matches found for (Integer age)` | several bindings of the type and none of the name | Step 4 |
+| `ERROR  boom  (error: ... <- IllegalStateException: down)` | the last cause is the real one | the code it names |
+| `ruleFlow flow  (handled 1 exception)`, and more steps after it | a flow goes on after its exception handler: end the handler with `exit()` | the flow |
+| the rule is not in the trace | the rule set stopped before it (`stopped after ...`), its pre-condition was false, or it is not a member | the rule set |
+| a value `bound` inside a rule set or flow, and missing in `bindings at end` | it lived in the scope of that run. Bind the name before the run, or return it as the result | the caller |
+
+For a decision table the trace has the inputs as read, each row's result and `matched <row>`.
 
 ---
 
@@ -120,7 +155,7 @@ violations.getViolations().forEach(v ->
 
 ---
 
-## Step 6 — Enable tracing
+## Step 6 — Listen while the application runs
 
 Add a listener to the `RuleContext` to trace every lifecycle event:
 
@@ -151,6 +186,32 @@ RuleContext ctx = RuleContext.builder()
         .build();
 ```
 
+For a problem that only shows in production, watch for it instead: a `TraceWatch` records the runs you choose and hands
+them to a listener.
+
+```java
+TraceRecorder live = TraceRecorder.builder().standard()
+        .mask("password")                                       // recorded as ****
+        .listener(new TraceListener() {
+            @Override
+            public void onTraceEnd(RuleTrace trace) {
+                log.warn("{}", trace);
+            }
+        })
+        .build();
+
+TraceWatch watch = live.watch()
+        .when(condition((String runName) -> runName.equals("pricingRules")))   // which runs to record
+        .keepIf(condition((Exception exception) -> exception != null))         // which traces to keep
+        .start();
+// ... watch.close() when done
+```
+
+`mask` hides a value by its name, in the messages of exceptions and violations too. It does not recognise a part of the value or a
+field of a masked object, and `trace.getException()` is the original exception: log the trace, not the exception.
+
+While a recording or a watch is on, every rule call in the JVM is a little slower. Close it when the case is found.
+
 ---
 
 ## Step 7 — Inspect the rule definition
@@ -172,7 +233,7 @@ Parameter names come from the **LocalVariableTable** in bytecode. If names show 
 ## Decision Tree
 
 ```
-Rule result is unexpected
+Rule result is unexpected → record the run first (start here)
 │
 ├─ SKIPPED?
 │   └─ preCondition returned false
@@ -197,5 +258,5 @@ Rule result is unexpected
     ├─ Root cause NullPointerException → a parameter had no matching binding and got null
     ├─ "Multiple matches found" (BindingException) → parameter matched several bindings by type; name it after the binding
     ├─ "RuleViolations not defined" → bind a RuleViolations or use .validating()
-    └─ Other cause → enable tracing to find exact failure point
+    └─ Other cause → record the run (start here) and read the last cause
 ```

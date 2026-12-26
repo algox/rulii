@@ -257,11 +257,16 @@ public final class TraceRecorder {
     /**
      * Records a value under a name, masking it when its name or type says so.
      */
-    RecordedValue record(String name, Object value) {
-        return RecordedValue.of(value, isMasked(name, value), maxValueLength, references);
+    RecordedValue record(String name, Object value, MaskedTexts masks) {
+        return RecordedValue.of(value, isMasked(name, value), maxValueLength, references, masks);
     }
 
-    private boolean isMasked(String name, Object value) {
+    /** Whether it masks anything. */
+    boolean isMasking() {
+        return !maskedNames.isEmpty() || !maskedTypes.isEmpty();
+    }
+
+    boolean isMasked(String name, Object value) {
         if (name != null && maskedNames.contains(name)) return true;
         if (value == null || maskedTypes.isEmpty()) return false;
         for (Class<?> type : maskedTypes) {

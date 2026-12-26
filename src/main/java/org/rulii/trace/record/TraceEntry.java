@@ -45,8 +45,8 @@ public abstract sealed class TraceEntry extends TraceNode permits RuleRun, RuleS
         text.append(detail);
     }
 
-    void appendEnd(StringBuilder text) {
-        if (getException() != null) append(text, "error: " + TraceText.describe(getException()));
+    void appendEnd(StringBuilder text, MaskedTexts masks) {
+        if (getException() != null) append(text, "error: " + TraceText.describe(getException(), masks));
         if (!isFinished()) append(text, "did not finish");
     }
 }

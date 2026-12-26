@@ -155,9 +155,10 @@ public abstract sealed class TraceNode permits TraceEntry, Call {
     }
 
     /**
+     * @param masks the masked values to hide in messages; null for none.
      * @return what the trace prints after the name; empty when there is nothing to say.
      */
-    abstract String details();
+    abstract String details(MaskedTexts masks);
 
     /** When the trace started, for the start time and offset of each node. */
     record Clock(Instant startTime, long startNanos) {}

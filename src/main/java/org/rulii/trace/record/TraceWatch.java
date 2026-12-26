@@ -438,6 +438,7 @@ public final class TraceWatch implements AutoCloseable {
             } catch (RuntimeException e) {
                 logger.warn("A trace watch failed at a run's start. Ignoring.", e);
             }
+            if (active.length != 0) forward(s -> s.onRunStart(ruleContext, runnable));
         }
 
         @Override

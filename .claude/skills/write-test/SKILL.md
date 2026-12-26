@@ -1,6 +1,6 @@
 ---
 name: write-test
-description: Guide for writing JUnit 6 tests in the rulii project — test structure, known JUnit overload ambiguities, PASS/FAIL/SKIPPED patterns, ValidationRule test patterns, and missing-binding test patterns
+description: Guide for testing rulii rules with JUnit 6 — recorded runs with assertions, tables of cases and rule coverage (rulii-test), test structure, known JUnit overload ambiguities, PASS/FAIL/SKIPPED patterns, ValidationRule test patterns, and missing-binding test patterns
 user-invocable: true
 ---
 
@@ -8,7 +8,77 @@ user-invocable: true
 
 Use this guide when writing JUnit 6 tests for rules, validation rules, RuleSets, bindings, or any other rulii component.
 
-Tests live in `src/test/java/org/rulii/tests/`.
+In the rulii project, tests live in `src/test/java/org/rulii/tests/`.
+
+---
+
+## Which kind of test?
+
+| You want to test | Use |
+|---|---|
+| rules of an application | `rulii-test` (2.4), below: a recorded run with assertions, or a table of cases |
+| one condition, action or plain rule | `run(...)` and JUnit, from section 1 on |
+| rulii itself | sections 1 to 8: rulii cannot depend on its test kit |
+
+```xml
+<dependency>
+    <groupId>org.rulii</groupId>
+    <artifactId>rulii-test</artifactId>
+    <version>${rulii.version}</version>
+    <scope>test</scope>
+</dependency>
+```
+
+### One case, and what happened inside
+
+`Ruler.run` runs a rule, rule set, decision table or flow and records it. It does not throw what the rules throw.
+
+```java
+import static org.rulii.test.RuliiAssertions.assertThat;
+
+RuleTrace trace = Ruler.run(leaveChecks, days -> 7, balance -> 3);
+
+assertThat(trace).threw(ValidationException.class).hasViolation("leave.balance");
+assertThat(trace).rule("balanceCovers").failed().ranOtherwise();
+assertThat(trace).passed("atLeastOneDay").didNotRun("managerApproves");
+```
+
+Also: `skipped(...)`, `ran("a", "b").inOrder()`, `hasNoViolations()`, `violation("code").fromRule("r").hasMessage("...")`,
+`result().isEqualTo(x)`, `binding("n").isEqualTo(x)`, `ruleSet("s").stoppedAfter("r")`, `ruleFlow("f").exitedEarly()`. For a
+decision: `assertThat(decision).matchedRow("gold").output("rate", 3.9)`. Rules your own code runs:
+`Ruler.capture(() -> service.price(order))`.
+### Many cases: a table
+
+Prefer this as soon as there are three cases of a kind, and for every decision table: both sides of each edge.
+
+```java
+@TestFactory
+Stream<DynamicTest> whoApproves() {
+    return Scenarios.of(approver).table("""
+            | scenario          | days | teamAway | approver? | row?     |
+            | two days          | 2    | 0        | NOBODY    | short    |
+            | three days        | 3    | 0        | MANAGER   | ordinary |
+            """).tests();                    // or .file("classpath:scenarios/leave.md").tests()
+}
+```
+
+A plain column is an input (a binding). A column ending in `?` is expected: an output or a binding by its name, `result?`,
+`status?` (of a rule), `violations?` (codes), `throws?`, `row?`. Expected cells take the tests of a decision table: `>= 5`, `[1..5)`,
+`not(X)`; blank is not checked, `-` in `violations?`, `row?` and `throws?` means none.
+
+### Did the tests reach every rule?
+
+Line coverage does not see rows of a table or outcomes of a rule. In `src/test/resources/junit-platform.properties`:
+
+```properties
+rulii.coverage.enabled=true
+rulii.coverage.targets=com.acme.rules.CoverageTargets
+rulii.coverage.minimum.bothOutcomes=100
+rulii.coverage.minimum.rows=100
+```
+
+`CoverageTargets` implements `Supplier<RuleRegistry>`. The report is `target/rulii-coverage/coverage.txt`. To fail the build, call
+`RuliiCoverage.verify()` from the `@AfterSuite` method of a JUnit `@Suite` that runs all tests.
 
 ---
 

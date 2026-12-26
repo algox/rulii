@@ -160,7 +160,7 @@ public final class Call extends TraceNode {
     }
 
     @Override
-    String details() {
+    String details(MaskedTexts masks) {
         return "";
     }
 

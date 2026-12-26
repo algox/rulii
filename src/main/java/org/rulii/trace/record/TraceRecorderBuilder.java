@@ -93,7 +93,9 @@ public final class TraceRecorderBuilder {
 
     /**
      * Hides the values of bindings, parameters, script reads, decision table columns and changes with these names:
-     * they are recorded as {@value RecordedValue#MASK}.
+     * they are recorded as {@value RecordedValue#MASK}, and so is their text where a printed or JSON trace quotes the
+     * message of an exception or a violation. The exceptions, violations, bindings and result a trace gives as objects
+     * are the run's own, and what a message makes of a value (a part of it, a field of an object) is not recognised.
      *
      * @param names the names; none null.
      * @return this builder.
@@ -108,7 +110,7 @@ public final class TraceRecorderBuilder {
     }
 
     /**
-     * Hides every value of these types (subtypes included): they are recorded as {@value RecordedValue#MASK}.
+     * Hides every value of these types (subtypes included), as {@link #mask} does for names.
      *
      * @param types the types; none null.
      * @return this builder.
