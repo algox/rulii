@@ -24,6 +24,7 @@ import org.rulii.bind.ReservedBindings;
 import org.rulii.bind.ScopedBindings;
 import org.rulii.context.RuleContext;
 import org.rulii.convert.ConverterRegistry;
+import org.rulii.model.ExpressionInfo;
 import org.rulii.script.Script;
 import org.rulii.trace.ContextTracer;
 
@@ -94,6 +95,12 @@ final class TableLogic {
 
     List<OutputColumn<?>> outputs() {
         return outputs;
+    }
+
+    /** What an input column's script is; null for one that reads a binding. */
+    ExpressionInfo inputExpression(int index) {
+        Script<?> script = inputScripts.get(index);
+        return script != null ? ExpressionInfo.script(script.getLanguageName(), script.getSourceText(), script.getScript()) : null;
     }
 
     List<DecisionRow> rows() {

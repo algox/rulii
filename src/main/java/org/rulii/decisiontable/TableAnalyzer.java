@@ -53,6 +53,9 @@ final class TableAnalyzer {
 
         List<CellSet[]> sets = new ArrayList<>(rows.size());
         for (DecisionRow row : rows) sets.add(sets(row, inputs));
+        // What a row leaves unmatched, once per row: every later row is compared with it.
+        List<CellSet[]> complements = new ArrayList<>(rows.size());
+        if (hitPolicy == HitPolicy.FIRST) for (CellSet[] row : sets) complements.add(complements(row));
 
         for (int j = 1; j < rows.size(); j++) {
             CellSet[] later = sets.get(j);
@@ -64,7 +67,7 @@ final class TableAnalyzer {
                     throw new DecisionTableException("Decision table [" + table + "] is UNIQUE but rows " + name(rows.get(i))
                             + " and " + name(rows.get(j)) + " can match the same inputs.");
                 }
-                if (hitPolicy == HitPolicy.FIRST && covers(earlier, later)) {
+                if (hitPolicy == HitPolicy.FIRST && covers(complements.get(i), later)) {
                     logger.warn("Decision table [" + table + "] row " + name(rows.get(j)) + " can never win: row "
                             + name(rows.get(i)) + " matches every input it does and comes first.");
                     break;
@@ -78,14 +81,21 @@ final class TableAnalyzer {
     }
 
     private static boolean overlap(CellSet[] a, CellSet[] b) {
-        for (int c = 0; c < a.length; c++) if (a[c].intersect(b[c]).isEmpty()) return false;
+        for (int c = 0; c < a.length; c++) if (!a[c].intersects(b[c])) return false;
         return true;
     }
 
-    /** Whether every input {@code later} matches, {@code earlier} matches too. */
-    private static boolean covers(CellSet[] earlier, CellSet[] later) {
-        for (int c = 0; c < earlier.length; c++) if (!later[c].intersect(earlier[c].complement()).isEmpty()) return false;
+    /** Whether every input {@code later} matches, the earlier row matches too: none is in what that row leaves out. */
+    private static boolean covers(CellSet[] earlierComplements, CellSet[] later) {
+        for (int c = 0; c < later.length; c++) if (later[c].intersects(earlierComplements[c])) return false;
         return true;
+    }
+
+    private static CellSet[] complements(CellSet[] row) {
+        if (row == null) return null;
+        CellSet[] result = new CellSet[row.length];
+        for (int c = 0; c < row.length; c++) result[c] = row[c].complement();
+        return result;
     }
 
     /** The sets of a row's cells; null when a cell is a script or condition. */
@@ -114,11 +124,10 @@ final class TableAnalyzer {
 
     /** The values a cell matches, over one column's type. */
     interface CellSet {
-        CellSet intersect(CellSet other);
+        /** Whether some value, null included, is in both. */
+        boolean intersects(CellSet other);
 
         CellSet complement();
-
-        boolean isEmpty();
     }
 
     /** A column with few values (enum, Boolean): the values the cell matches, found by testing each. */
@@ -131,11 +140,11 @@ final class TableAnalyzer {
         }
 
         @Override
-        public CellSet intersect(CellSet other) {
+        public boolean intersects(CellSet other) {
             Enumerated o = (Enumerated) other;
-            boolean[] result = new boolean[members.length];
-            for (int i = 0; i < members.length; i++) result[i] = members[i] && o.members[i];
-            return new Enumerated(universe, result, withNull && o.withNull);
+            if (withNull && o.withNull) return true;
+            for (int i = 0; i < members.length; i++) if (members[i] && o.members[i]) return true;
+            return false;
         }
 
         @Override
@@ -143,13 +152,6 @@ final class TableAnalyzer {
             boolean[] result = new boolean[members.length];
             for (int i = 0; i < members.length; i++) result[i] = !members[i];
             return new Enumerated(universe, result, !withNull);
-        }
-
-        @Override
-        public boolean isEmpty() {
-            if (withNull) return false;
-            for (boolean member : members) if (member) return false;
-            return true;
         }
     }
 
@@ -160,6 +162,11 @@ final class TableAnalyzer {
             if (low == null || high == null) return false;
             int c = Values.compare(low, high);
             return c > 0 || (c == 0 && !(lowInclusive && highInclusive));
+        }
+
+        /** Whether this one starts before the other ends. Two that are not empty have a value in common when each reaches the other. */
+        boolean reaches(Interval other) {
+            return !new Interval(low, lowInclusive, other.high, other.highInclusive).isEmpty();
         }
     }
 
@@ -275,33 +282,13 @@ final class TableAnalyzer {
         }
 
         @Override
-        public CellSet intersect(CellSet other) {
+        public boolean intersects(CellSet other) {
             Intervals o = (Intervals) other;
-            List<Interval> result = new ArrayList<>();
+            if (withNull && o.withNull) return true;
             for (Interval a : intervals) {
-                for (Interval b : o.intervals) {
-                    Object low;
-                    boolean lowInclusive;
-                    if (a.low() == null) { low = b.low(); lowInclusive = b.lowInclusive(); }
-                    else if (b.low() == null) { low = a.low(); lowInclusive = a.lowInclusive(); }
-                    else {
-                        int c = Values.compare(a.low(), b.low());
-                        low = c >= 0 ? a.low() : b.low();
-                        lowInclusive = c > 0 ? a.lowInclusive() : c < 0 ? b.lowInclusive() : a.lowInclusive() && b.lowInclusive();
-                    }
-                    Object high;
-                    boolean highInclusive;
-                    if (a.high() == null) { high = b.high(); highInclusive = b.highInclusive(); }
-                    else if (b.high() == null) { high = a.high(); highInclusive = a.highInclusive(); }
-                    else {
-                        int c = Values.compare(a.high(), b.high());
-                        high = c <= 0 ? a.high() : b.high();
-                        highInclusive = c < 0 ? a.highInclusive() : c > 0 ? b.highInclusive() : a.highInclusive() && b.highInclusive();
-                    }
-                    result.add(new Interval(low, lowInclusive, high, highInclusive));
-                }
+                for (Interval b : o.intervals) if (a.reaches(b) && b.reaches(a)) return true;
             }
-            return make(result, withNull && o.withNull, type);
+            return false;
         }
 
         @Override
@@ -324,11 +311,6 @@ final class TableAnalyzer {
             gaps.add(new Interval(unboundedBelow ? null : low, lowInclusive, null, false));
             return make(gaps, !withNull, type);
         }
-
-        @Override
-        public boolean isEmpty() {
-            return intervals.isEmpty() && !withNull;
-        }
     }
 
     /** A type with no order: a finite set of values, or the complement of one. */
@@ -338,23 +320,27 @@ final class TableAnalyzer {
             if (test instanceof InputTest.Any) return new Finite(List.of(), true, true);
             if (test instanceof InputTest.IsNull) return new Finite(List.of(), false, true);
             if (test instanceof InputTest.Equals equals) return new Finite(List.of(equals.expected()), false, false);
-            if (test instanceof InputTest.Not not) return (Finite) of(not.negated()).complement();
+            if (test instanceof InputTest.Not not) return of(not.negated()).complement();
             if (test instanceof InputTest.AnyOf anyOf) {
-                CellSet result = new Finite(List.of(), false, false);
-                for (InputTest item : anyOf.items()) result = union((Finite) result, of(item));
-                return (Finite) result;
+                Finite result = new Finite(List.of(), false, false);
+                for (InputTest item : anyOf.items()) result = union(result, of(item));
+                return result;
             }
             throw new IllegalStateException("not a literal test on an unordered type: " + test);
         }
 
         private static Finite union(Finite a, Finite b) {
             // a ∪ b = not(not a ∩ not b)
-            return (Finite) ((Finite) a.complement()).intersect(b.complement()).complement();
+            return a.complement().intersect(b.complement()).complement();
         }
 
         @Override
-        public CellSet intersect(CellSet other) {
-            Finite o = (Finite) other;
+        public boolean intersects(CellSet other) {
+            Finite both = intersect((Finite) other);
+            return both.complemented || !both.values.isEmpty() || both.withNull;
+        }
+
+        private Finite intersect(Finite o) {
             boolean withBoth = withNull && o.withNull;
             if (!complemented && !o.complemented) return new Finite(keep(values, o.values, true), false, withBoth);
             if (!complemented) return new Finite(keep(values, o.values, false), false, withBoth);
@@ -376,13 +362,8 @@ final class TableAnalyzer {
         }
 
         @Override
-        public CellSet complement() {
+        public Finite complement() {
             return new Finite(values, !complemented, !withNull);
-        }
-
-        @Override
-        public boolean isEmpty() {
-            return !complemented && values.isEmpty() && !withNull;
         }
 
         @Override

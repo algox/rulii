@@ -18,6 +18,7 @@
 package org.rulii.decisiontable;
 
 import org.rulii.context.RuleContext;
+import org.rulii.model.ExpressionInfo;
 import org.rulii.model.function.Function;
 import org.rulii.script.Script;
 
@@ -36,6 +37,11 @@ sealed interface OutputValue {
      */
     Object value(RuleContext ruleContext);
 
+    /** @return what a cell that is not a literal runs; null for a literal. */
+    default ExpressionInfo expression() {
+        return null;
+    }
+
     record Literal(Object literal) implements OutputValue {
         @Override
         public Object value(RuleContext ruleContext) {
@@ -45,12 +51,22 @@ sealed interface OutputValue {
 
     record ScriptValue(Script<?> script) implements OutputValue {
         @Override
+        public ExpressionInfo expression() {
+            return ExpressionInfo.script(script.getLanguageName(), script.getSourceText(), script.getScript());
+        }
+
+        @Override
         public Object value(RuleContext ruleContext) {
             return script.run(ruleContext);
         }
     }
 
     record FunctionValue(Function<?> function) implements OutputValue {
+        @Override
+        public ExpressionInfo expression() {
+            return function.getExpression();
+        }
+
         @Override
         public Object value(RuleContext ruleContext) {
             return function.apply(ruleContext);

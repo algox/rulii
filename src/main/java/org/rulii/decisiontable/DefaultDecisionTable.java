@@ -17,6 +17,7 @@
  */
 package org.rulii.decisiontable;
 
+import org.rulii.model.ExpressionInfo;
 import org.rulii.ruleset.RuleSet;
 import org.rulii.ruleset.RulingFamily;
 
@@ -32,12 +33,15 @@ import java.util.List;
 final class DefaultDecisionTable extends RulingFamily<Decision> implements DecisionTable {
 
     private final TableLogic logic;
+    private final List<CellSource> defaultSources;
 
-    DefaultDecisionTable(RuleSet<Decision> ruleSet, TableLogic logic) {
+    /** @param defaultSources per output column, null for one without a default. */
+    DefaultDecisionTable(RuleSet<Decision> ruleSet, TableLogic logic, List<CellSource> defaultSources) {
         super(ruleSet.getDefinition(), ruleSet.getInputParameters(), ruleSet.getPreCondition(), ruleSet.getStopCondition(),
                 ruleSet.getInitializer(), ruleSet.getFinalizer(), ruleSet.getResultExtractor(), ruleSet.getErrorHandler(),
                 ruleSet.getRules());
         this.logic = logic;
+        this.defaultSources = defaultSources;
     }
 
     @Override
@@ -58,6 +62,22 @@ final class DefaultDecisionTable extends RulingFamily<Decision> implements Decis
     @Override
     public List<OutputColumn<?>> getOutputs() {
         return logic.outputs();
+    }
+
+    @Override
+    public ExpressionInfo getInputExpression(String input) {
+        for (int i = 0; i < getInputs().size(); i++) {
+            if (getInputs().get(i).getName().equals(input)) return logic.inputExpression(i);
+        }
+        return null;
+    }
+
+    @Override
+    public CellSource getDefaultSource(String output) {
+        for (int j = 0; j < getOutputs().size(); j++) {
+            if (getOutputs().get(j).getName().equals(output)) return defaultSources.get(j);
+        }
+        return null;
     }
 
     @Override

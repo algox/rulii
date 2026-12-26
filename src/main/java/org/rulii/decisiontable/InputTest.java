@@ -18,6 +18,7 @@
 package org.rulii.decisiontable;
 
 import org.rulii.context.RuleContext;
+import org.rulii.model.ExpressionInfo;
 import org.rulii.model.condition.Condition;
 import org.rulii.script.Script;
 
@@ -44,6 +45,11 @@ sealed interface InputTest {
     /** @return whether the test holds no script or condition, so a table can be analysed without running it. */
     default boolean literal() {
         return true;
+    }
+
+    /** @return what a cell that is not a literal runs; null for a literal. */
+    default ExpressionInfo expression() {
+        return null;
     }
 
     /** {@code -} or an empty cell. */
@@ -132,6 +138,11 @@ sealed interface InputTest {
     /** {@code = script}: the script's result, which must be a Boolean, decides. */
     record ScriptTest(Script<?> script) implements InputTest {
         @Override
+        public ExpressionInfo expression() {
+            return ExpressionInfo.script(script.getLanguageName(), script.getSourceText(), script.getScript());
+        }
+
+        @Override
         public boolean test(Object value, RuleContext ruleContext) {
             Object result = script.run(ruleContext);
             if (result instanceof Boolean b) return b;
@@ -147,6 +158,11 @@ sealed interface InputTest {
 
     /** A {@link Condition} given in Java. */
     record ConditionTest(Condition condition) implements InputTest {
+        @Override
+        public ExpressionInfo expression() {
+            return condition.getExpression();
+        }
+
         @Override
         public boolean test(Object value, RuleContext ruleContext) {
             return condition.isTrue(ruleContext);

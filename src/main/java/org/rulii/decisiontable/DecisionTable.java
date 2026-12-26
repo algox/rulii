@@ -17,6 +17,7 @@
  */
 package org.rulii.decisiontable;
 
+import org.rulii.model.ExpressionInfo;
 import org.rulii.ruleset.RuleSet;
 
 import java.util.List;
@@ -77,6 +78,22 @@ public interface DecisionTable extends RuleSet<Decision> {
 
     /** @return the output columns, in order. */
     List<OutputColumn<?>> getOutputs();
+
+    /**
+     * What an input column given by a script runs, with the script's text as written and its language.
+     *
+     * @param input the name of an input column.
+     * @return the expression; null when the column reads a binding, or there is no such column.
+     */
+    ExpressionInfo getInputExpression(String input);
+
+    /**
+     * An output column's default as written, and what it runs when it is not a literal.
+     *
+     * @param output the name of an output column.
+     * @return the default; null when the column has none, or there is no such column.
+     */
+    CellSource getDefaultSource(String output);
 
     /** @return the rows, in order. */
     List<DecisionRow> getRows();

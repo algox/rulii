@@ -22,6 +22,7 @@ import org.rulii.context.RuleContext;
 import org.rulii.convert.ConverterRegistry;
 import org.rulii.lib.spring.core.NestedExceptionUtils;
 import org.rulii.lib.spring.util.Assert;
+import org.rulii.model.ExpressionInfo;
 import org.rulii.model.SourceDefinition;
 import org.rulii.model.UnrulyException;
 import org.rulii.model.action.Action;
@@ -395,11 +396,15 @@ public class DecisionTableBuilder {
         }
 
         List<OutputValue> defaults = new ArrayList<>(outputs.size());
+        List<CellSource> defaultSources = new ArrayList<>(outputs.size());
         boolean hasDefaults = false;
         for (OutputColumn<?> column : outputs) {
             hasDefaults |= column.hasDefault();
             try {
-                defaults.add(parser.output(resolve(column.getDefaultValue()), column));
+                Object value = resolve(column.getDefaultValue());
+                OutputValue parsed = parser.output(value, column);
+                defaults.add(parsed);
+                defaultSources.add(column.hasDefault() ? source(column.getDefaultValue(), value, parsed.expression()) : null);
             } catch (RuntimeException e) {
                 throw new DecisionTableException("Decision table [" + name + "] output [" + column.getName() + "] default: "
                         + e.getMessage(), e);
@@ -430,7 +435,7 @@ public class DecisionTableBuilder {
         target.rules(rules);
 
         RuleSet<Decision> built = target.build();
-        return new DefaultDecisionTable(built, logic);
+        return new DefaultDecisionTable(built, logic, defaultSources);
     }
 
     private void checkColumns() {
@@ -543,6 +548,7 @@ public class DecisionTableBuilder {
 
         List<InputTest> tests = new ArrayList<>(inputs.size());
         List<String> inputText = new ArrayList<>(inputs.size());
+        List<CellSource> inputSources = new ArrayList<>(inputs.size());
         for (int i = 0; i < inputs.size(); i++) {
             Object cell = cells.get(i);
             try {
@@ -553,10 +559,12 @@ public class DecisionTableBuilder {
                         + e.getMessage(), e);
             }
             inputText.add(text(cell));
+            inputSources.add(source(cells.get(i), cell, tests.get(i).expression()));
         }
 
         List<OutputValue> values = new ArrayList<>(outputs.size());
         List<String> outputText = new ArrayList<>(outputs.size());
+        List<CellSource> outputSources = new ArrayList<>(outputs.size());
         for (int j = 0; j < outputs.size(); j++) {
             Object cell = cells.get(inputs.size() + j);
             try {
@@ -567,10 +575,12 @@ public class DecisionTableBuilder {
                         + e.getMessage(), e);
             }
             outputText.add(text(cell));
+            outputSources.add(source(cells.get(inputs.size() + j), cell, values.get(j).expression()));
         }
 
         String ruleName = name + "_" + (id != null ? id : "row" + number);
-        return new DecisionRow(number, id, description, ruleName, source, line, inputText, outputText, tests, values);
+        return new DecisionRow(number, id, description, ruleName, source, line, inputText, outputText,
+                inputSources, outputSources, tests, values);
     }
 
     private Rule rule(TableLogic logic, DecisionRow row, int index) {
@@ -616,6 +626,13 @@ public class DecisionTableBuilder {
         String resolved = cellResolver.apply(text);
         if (resolved == null) throw new IllegalArgumentException("the cell resolver returned null");
         return resolved;
+    }
+
+    /** @param given the cell as given, before the cell resolver; {@code cell} is what the resolver made of it. */
+    private static CellSource source(Object given, Object cell, ExpressionInfo expression) {
+        boolean script = expression != null && expression.kind() == ExpressionInfo.Kind.SCRIPT;
+        return new CellSource(given instanceof Script<?> s ? "= " + s.getSourceText() : text(given),
+                script ? "= " + expression.resolvedText() : text(cell), expression);
     }
 
     private static String text(Object cell) {

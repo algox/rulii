@@ -20,7 +20,7 @@ package org.rulii.decisiontable;
 import java.util.List;
 
 /**
- * One row of a decision table as written: its number, id, description, where it was read from, and the text
+ * One row of a decision table: its number, id, description, where it was read from, and the text
  * of its cells (a cell given in Java as a script, condition, function or value shows as its text). Each row
  * runs as a {@link org.rulii.rule.Rule} named {@link #getRuleName()}.
  *
@@ -37,11 +37,14 @@ public final class DecisionRow {
     private final int line;
     private final List<String> inputCells;
     private final List<String> outputCells;
+    private final List<CellSource> inputSources;
+    private final List<CellSource> outputSources;
     private final List<InputTest> tests;
     private final List<OutputValue> outputs;
 
     DecisionRow(int number, String id, String description, String ruleName, String sourceName, int line,
-                List<String> inputCells, List<String> outputCells, List<InputTest> tests, List<OutputValue> outputs) {
+                List<String> inputCells, List<String> outputCells, List<CellSource> inputSources,
+                List<CellSource> outputSources, List<InputTest> tests, List<OutputValue> outputs) {
         super();
         this.number = number;
         this.id = id;
@@ -51,6 +54,8 @@ public final class DecisionRow {
         this.line = line;
         this.inputCells = List.copyOf(inputCells);
         this.outputCells = List.copyOf(outputCells);
+        this.inputSources = List.copyOf(inputSources);
+        this.outputSources = List.copyOf(outputSources);
         this.tests = List.copyOf(tests);
         this.outputs = List.copyOf(outputs);
     }
@@ -85,14 +90,24 @@ public final class DecisionRow {
         return line;
     }
 
-    /** @return the input cells as written, in input column order. */
+    /** @return the text of the input cells, a literal cell's placeholders replaced by their values, in input column order. */
     public List<String> getInputCells() {
         return inputCells;
     }
 
-    /** @return the output cells as written, in output column order. */
+    /** @return the text of the output cells, a literal cell's placeholders replaced by their values, in output column order. */
     public List<String> getOutputCells() {
         return outputCells;
+    }
+
+    /** @return the input cells as written, with what a cell that is not a literal runs, in input column order. */
+    public List<CellSource> getInputSources() {
+        return inputSources;
+    }
+
+    /** @return the output cells as written, with what a cell that is not a literal runs, in output column order. */
+    public List<CellSource> getOutputSources() {
+        return outputSources;
     }
 
     List<InputTest> tests() {

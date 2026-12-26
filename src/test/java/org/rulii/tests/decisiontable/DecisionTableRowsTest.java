@@ -18,12 +18,18 @@
 package org.rulii.tests.decisiontable;
 
 import org.junit.jupiter.api.Test;
+import org.rulii.decisiontable.CellSource;
 import org.rulii.decisiontable.Decision;
 import org.rulii.decisiontable.DecisionRow;
 import org.rulii.decisiontable.DecisionTable;
 import org.rulii.decisiontable.DecisionTableBuilder;
 import org.rulii.decisiontable.DecisionTableException;
+import org.rulii.decisiontable.InputColumn;
+import org.rulii.model.ExpressionInfo;
 import org.rulii.model.SourceDefinition;
+import org.rulii.model.condition.Condition;
+import org.rulii.script.Script;
+import org.rulii.script.ScriptProcessorManager;
 
 import java.io.StringReader;
 import java.math.BigDecimal;
@@ -32,6 +38,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -213,6 +220,53 @@ class DecisionTableRowsTest {
 
         Decision none = table.run(tier -> "SILVER", total -> new BigDecimal("150"));
         assertEquals(new BigDecimal("0.01"), none.get("discount"), "the default went through the resolver");
+    }
+
+    @Test
+    void sourcesHoldTheCellsAsWritten() {
+        UnaryOperator<String> resolver = DecisionTableRowsTest::placeholders;
+        ScriptProcessorManager.getInstance().setScriptTextResolver(resolver);
+        DecisionTable table;
+
+        try {
+            table = DecisionTable.builder().with("Shipping")
+                    .language("java")
+                    .input("tier", String.class)
+                    .input(InputColumn.of("total", BigDecimal.class).expr("ctx.price * ${rate:2}"))
+                    .output("discount", BigDecimal.class, "${none.discount:0.01}")
+                    .output("reason", String.class)
+                    .cellResolver(resolver)
+                    .row("${gold.tier}", ">= ${big:100}", "= ${gold.discount}", null)
+                    .row(null, Condition.builder().with((BigDecimal total) -> total.signum() > 0).build(),
+                            Script.builder().build("java", "${gold.discount}"), "any")
+                    .build();
+        } finally {
+            ScriptProcessorManager.getInstance().clearScriptTextResolver(resolver);
+        }
+
+        DecisionRow first = table.getRows().get(0);
+        assertEquals(List.of("GOLD", ">= 100"), first.getInputCells());
+        assertEquals(new CellSource("${gold.tier}", "GOLD", null), first.getInputSources().get(0));
+        assertEquals(new CellSource(">= ${big:100}", ">= 100", null), first.getInputSources().get(1));
+        assertEquals(new CellSource("", "", null), first.getOutputSources().get(1));
+
+        CellSource script = first.getOutputSources().get(0);
+        assertEquals("= ${gold.discount}", script.written());
+        assertEquals("= 0.25", script.resolved());
+        assertEquals(ExpressionInfo.script("java", "${gold.discount}", "0.25"), script.expression());
+
+        assertEquals("= ${gold.discount}", first.getOutputCells().get(0), "the text of a script cell stays as it was");
+        assertEquals("tier: GOLD, total: >= 100 -> discount: = ${gold.discount}, reason: ", table.getRule(0).getDescription());
+
+        DecisionRow second = table.getRows().get(1);
+        assertEquals(new CellSource("", "", null), second.getInputSources().get(0));
+        assertEquals(ExpressionInfo.Kind.COMPILED, second.getInputSources().get(1).expression().kind());
+        assertEquals("= ${gold.discount}", second.getOutputSources().get(0).written());
+
+        assertNull(table.getInputExpression("tier"));
+        assertEquals(ExpressionInfo.script("java", "ctx.price * ${rate:2}", "ctx.price * 2"), table.getInputExpression("total"));
+        assertEquals(new CellSource("${none.discount:0.01}", "0.01", null), table.getDefaultSource("discount"));
+        assertNull(table.getDefaultSource("reason"));
     }
 
     @Test
