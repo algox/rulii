@@ -110,7 +110,8 @@ public final class TraceRecorderBuilder {
     }
 
     /**
-     * Hides every value of these types (subtypes included), as {@link #mask} does for names.
+     * Hides every value of these types (subtypes included), as {@link #mask} does for names. It looks at every binding
+     * around every call, so with many or large bindings it costs more than masking by name.
      *
      * @param types the types; none null.
      * @return this builder.

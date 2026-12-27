@@ -237,7 +237,14 @@ public final class TraceWatch implements AutoCloseable {
         }
 
         RecordingSession session = new RecordingSession(recorder, TraceInfo.Mode.WATCH, runContext, runnable.getName());
-        session.start();
+
+        try {
+            session.start();
+        } catch (RuntimeException | Error e) {
+            inFlight.decrementAndGet();
+            throw e;
+        }
+
         recorded.increment();
         boolean added;
 

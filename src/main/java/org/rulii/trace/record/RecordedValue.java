@@ -23,6 +23,10 @@ import org.rulii.validation.RuleViolation;
 import org.rulii.validation.RuleViolations;
 
 import java.util.Arrays;
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 
 /**
  * A value as the recorder saw it at the moment it was recorded: its type and its text ({@code String.valueOf}, or
@@ -85,15 +89,30 @@ public final class RecordedValue {
             failed = true;
         }
 
-        // An exception or a violation (a handler's argument, say) may quote a masked value.
-        if (failed || value instanceof Throwable || value instanceof RuleViolation) text = MaskedTexts.hide(masks, text);
+        // An exception or a violation (a handler's argument, say), or a collection of them, may quote a masked value.
+        if (masks != null && (failed || quotesMessages(value))) text = MaskedTexts.hide(masks, text);
         boolean truncated = text.length() > maxLength;
         if (truncated) text = text.substring(0, maxLength);
         boolean textual = !failed && (value instanceof CharSequence || value instanceof Character);
         return new RecordedValue(typeName, text, textual, truncated, false, failed, keepReference ? value : null);
     }
 
-    private static String textOf(Object value) {
+    private static boolean quotesMessages(Object value) {
+        if (value instanceof Throwable || value instanceof RuleViolation) return true;
+        if (value instanceof Optional<?> optional) return optional.isPresent() && quotesMessages(optional.get());
+        Collection<?> elements = value instanceof Collection<?> collection ? collection
+                : value instanceof Map<?, ?> map ? map.values()
+                : value instanceof Object[] array ? Arrays.asList(array) : List.of();
+
+        try {
+            for (Object element : elements) if (element instanceof Throwable || element instanceof RuleViolation) return true;
+            return false;
+        } catch (RuntimeException e) {
+            return true;    // it cannot be looked into: hide what is known
+        }
+    }
+
+    static String textOf(Object value) {
         // A context, bindings or violations print everything they hold: name them instead (the trace records
         // violations per rule and per run).
         if (value instanceof RuleContext) return "RuleContext";

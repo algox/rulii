@@ -188,6 +188,7 @@ final class RecordingSession implements CallListener {
         if (marker != null) ruleContext.getContextTracer().removeCallListener(marker);
         threads.remove();
 
+        if (masks != null && ruleContext != null) masks.see(ruleContext);
         Duration duration = Duration.ofNanos(System.nanoTime() - clock.startNanos());
         RecordedValue resultValue = keepResult && recorder.isValues() && exception == null
                 ? record(null, result) : null;
@@ -203,7 +204,10 @@ final class RecordingSession implements CallListener {
         // Without a ruleViolations binding at the end (a validating rule set binds its own, gone with its scope; a
         // capture has no context), the violations are those the recorded rules added.
         List<RuleViolation> violations = readViolations();
-        if (violations == null) violations = addedByRules(top);
+        List<RuleViolation> added = violations == null || masks != null ? addedByRules(top) : null;
+        if (masks != null && added != null) added.forEach(masks::see);
+        if (masks != null && violations != null) violations.forEach(masks::see);
+        if (violations == null) violations = added;
 
         return new RuleTrace(info, duration, top, keepResult ? result : null, resultValue, exception,
                 violations, bindings, startBindings, endBindings, recorder.isValues(), truncated, masks);
@@ -655,7 +659,10 @@ final class RecordingSession implements CallListener {
     @Override
     public void onCallEnd(RuleContext ruleContext, Runnable<?> runnable, Object result, Exception exception) {
         ThreadState state = admit();
-        if (state == null || !recorder.isValues()) return;
+        if (state == null) return;
+        // What the call itself bound, before its exception or its changes are recorded.
+        if (masks != null && (exception != null || runnable instanceof Action)) masks.see(ruleContext);
+        if (!recorder.isValues()) return;
         Frame frame = find(state, CALL, runnable);
         if (frame == null) return;
 
@@ -696,7 +703,9 @@ final class RecordingSession implements CallListener {
     @Override
     public void onBindEnd(RuleContext ruleContext, RuleFlow<?> ruleFlow, BindCommand command, Exception exception) {
         ThreadState state = admit();
-        if (state == null || !recorder.isValues()) return;
+        if (state == null) return;
+        if (masks != null) masks.see(ruleContext);
+        if (!recorder.isValues()) return;
         Frame frame = find(state, CALL, command);
         if (frame == null) return;
 

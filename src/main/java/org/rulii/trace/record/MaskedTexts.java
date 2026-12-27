@@ -19,15 +19,21 @@ package org.rulii.trace.record;
 
 import org.rulii.bind.Binding;
 import org.rulii.bind.Bindings;
+import org.rulii.bind.LocalBindings;
 import org.rulii.bind.ReservedBindings;
 import org.rulii.bind.match.ParameterMatch;
 import org.rulii.context.RuleContext;
+import org.rulii.validation.RuleViolation;
 import org.rulii.validation.RuleViolations;
 
+import java.text.MessageFormat;
 import java.util.Comparator;
+import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * The masked values one recording has seen, as text, to hide them in messages: an exception or a rule violation may
@@ -42,13 +48,16 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 final class MaskedTexts {
 
-    /** The most texts kept; past it whole messages are hidden. */
+    /** The most texts kept, and the most characters in them; past either whole messages are hidden. */
     static final int MAX_TEXTS = 1_000;
+    static final int MAX_CHARACTERS = 1_000_000;
 
     private static final int MIN_ANYWHERE = 4;
 
     private final TraceRecorder recorder;
     private final Set<String> texts = ConcurrentHashMap.newKeySet();
+    private final AtomicInteger characters = new AtomicInteger();
+    private volatile Locale locale = Locale.getDefault();
     private volatile boolean full;
 
     MaskedTexts(TraceRecorder recorder) {
@@ -56,40 +65,69 @@ final class MaskedTexts {
         this.recorder = recorder;
     }
 
-    /** Notes the masked values among the bindings visible in the context, shadowed ones too. */
+    /**
+     * Notes the masked values bound in the context. A masked name is looked up: going through the bindings hashes every
+     * value, at a cost, and into code of the application that may fail.
+     */
     void see(RuleContext ruleContext) {
         try {
-            for (Binding<?> binding : ruleContext.getBindings()) {
+            locale = ruleContext.getLocale();
+            Bindings bindings = ruleContext.getBindings();
+
+            for (String name : recorder.getMaskedNames()) {
+                Binding<?> binding = bindings.getBinding(name);
+                if (binding != null) see(name, binding.getValue());
+            }
+
+            // A masked type can be under any name: there is no way round looking at them all.
+            if (recorder.getMaskedTypes().isEmpty()) return;
+
+            for (Binding<?> binding : bindings) {
                 if (!ReservedBindings.isReserved(binding.getName())) see(binding.getName(), binding.getValue());
             }
-        } catch (RuntimeException e) {
+        } catch (RuntimeException | StackOverflowError e) {
             // Bindings that cannot be read: the arguments are still seen.
         }
     }
 
-    /** Notes the masked values among a call's arguments. */
+    /** Notes the masked values among a call's arguments, those in a rule's local bindings included. */
     void see(List<ParameterMatch> matches, List<Object> values) {
         for (int i = 0; i < matches.size() && i < values.size(); i++) {
+            Object value = values.get(i);
+
+            if (value instanceof LocalBindings local) {
+                for (Binding<?> binding : local) see(binding.getName(), binding.getValue());
+                continue;
+            }
+
             Binding<Object> binding = matches.get(i).getBinding();
-            if (binding != null) see(binding.getName(), values.get(i));
-            see(matches.get(i).getDefinition().getName(), values.get(i));
+            if (binding != null) see(binding.getName(), value);
+            see(matches.get(i).getDefinition().getName(), value);
         }
+    }
+
+    /** Notes the masked values a violation reports: the value of a constant is neither bound nor an argument. */
+    void see(RuleViolation violation) {
+        violation.getParameterValues().forEach(this::see);
     }
 
     /** Notes the value when its name or its type is masked. */
     void see(String name, Object value) {
         if (full || value == null || !recorder.isMasked(name, value)) return;
         if (value instanceof Bindings || value instanceof RuleContext || value instanceof RuleViolations) return;
-        String text;
 
         try {
-            text = String.valueOf(value);
-        } catch (RuntimeException | StackOverflowError e) {
-            return;     // no text: no message can quote it
+            note(RecordedValue.textOf(value));
+            // As rulii's own messages write it: 1234567 is "1,234,567" there.
+            if (value instanceof Number || value instanceof Date) note(new MessageFormat("{0}", locale).format(new Object[] {value}));
+        } catch (RuntimeException | StackOverflowError | AssertionError e) {
+            // No text: no message can quote it.
         }
+    }
 
-        if (text == null || text.isBlank()) return;
-        if (texts.size() >= MAX_TEXTS && !texts.contains(text)) full = true;
+    private void note(String text) {
+        if (text == null || text.isBlank() || texts.contains(text)) return;
+        if (texts.size() >= MAX_TEXTS || characters.addAndGet(text.length()) > MAX_CHARACTERS) full = true;
         else texts.add(text);
     }
 

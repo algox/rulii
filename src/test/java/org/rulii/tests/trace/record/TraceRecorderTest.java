@@ -32,6 +32,9 @@ import org.rulii.rule.RuleResult;
 import org.rulii.ruleflow.RuleFlow;
 import org.rulii.ruleset.RuleSet;
 import org.rulii.script.Script;
+import org.rulii.annotation.Given;
+import org.rulii.annotation.Then;
+import org.rulii.bind.LocalBindings;
 import org.rulii.trace.record.Argument;
 import org.rulii.trace.record.Call;
 import org.rulii.trace.record.CallKind;
@@ -1100,6 +1103,143 @@ public class TraceRecorderTest {
         assertTrue(traces.get(0).toString().contains("value = ****"), traces.get(0).toString());
         assertFalse(traces.get(0).toString().contains("hunter2"), traces.get(0).toString());
         assertFalse(traces.get(0).toJson().contains("hunter2"), traces.get(0).toJson());
+    }
+
+    /** Its hash code goes round in circles, as that of two objects that hold each other does. */
+    private static final class Circular {
+        @Override
+        public int hashCode() {
+            return 31 * hashCode() + 1;
+        }
+
+        @Override
+        public String toString() {
+            return "circular";
+        }
+    }
+
+    @Test
+    void aMaskDoesNotHashTheOtherValues() {
+        Rule rule = Rule.builder().name("login").given(condition((String password) -> {
+            if (password.startsWith("bad")) throw new IllegalStateException("Wrong password " + password);
+            return true;
+        })).build();
+        List<RuleTrace> traces = new ArrayList<>();
+        TraceRecorder recorder = TraceRecorder.builder().standard().mask("password").listener(new TraceListener() {
+            @Override
+            public void onTraceEnd(RuleTrace trace) {
+                traces.add(trace);
+            }
+        }).build();
+
+        assertNull(recorder.run(rule, password -> "good", customer -> new Circular()).getException());
+        RuleTrace trace = recorder.run(rule, password -> "bad-hunter2", customer -> new Circular());
+        assertTrue(trace.toString().contains("Wrong password ****"), trace.toString());
+
+        traces.clear();
+        try (TraceWatch watch = recorder.watch().maxInFlight(1).start()) {
+            for (int i = 0; i < 3; i++) rule.run(password -> "good", customer -> new Circular());
+            assertEquals(0, watch.getStats().overLimit());
+        }
+        assertEquals(3, traces.size());
+    }
+
+    @Test
+    void aMaskedValueWithoutATextDoesNotFailTheRun() {
+        boolean[] fails = new boolean[1];
+        Object odd = new Object() {
+            @Override
+            public String toString() {
+                if (fails[0]) throw new AssertionError("no text");
+                return "odd";
+            }
+        };
+        Rule rule = Rule.builder().name("login").given(condition(() -> true)).build();
+
+        RuleContext ruleContext = RuleContext.builder().build(password -> odd);
+        fails[0] = true;
+
+        assertNull(TraceRecorder.builder().standard().mask("password").build().run(rule, ruleContext).getException());
+    }
+
+    @Test
+    void aMessageOfRuliiDoesNotShowAMaskedNumber() {
+        RuleSet<?> checks = RuleSet.builder().with("checks").validating()
+                .rule(Validators.max(Validators.binding("salary"), 1_000L).build()).build();
+
+        String salary = String.format("%,d", 1_234_567);
+        assertHidden(salary, r -> r.run(checks, bindingsOf("salary", 1_234_567)), b -> b.mask("salary"));
+        assertHidden(salary, r -> r.capture(() -> checks.run(bindingsOf("salary", 1_234_567))), b -> b.maskType(Integer.class));
+    }
+
+    @Test
+    void aListOfViolationsDoesNotShowAMaskedValue() {
+        RuleSet<?> checks = RuleSet.builder().with("checks")
+                .param("ruleViolations", RuleViolations.class, function(() -> new RuleViolations()))
+                .rule(Validators.email(Validators.binding("email")).build())
+                .resultExtractor(function((RuleViolations ruleViolations) -> ruleViolations.getViolations())).build();
+
+        assertHidden("ann.example", r -> r.run(checks, email -> "ann.example"), b -> b.mask("email"));
+    }
+
+    @org.rulii.annotation.Rule
+    public static class LocalSecretRule {
+
+        public LocalSecretRule() {
+            super();
+        }
+
+        @Given
+        public boolean remembers(LocalBindings localBindings) {
+            localBindings.bind("ssn", "123-45-6789");
+            return true;
+        }
+
+        @Then
+        public void fails(LocalBindings localBindings) {
+            throw new IllegalStateException("bad ssn " + localBindings.getValue("ssn"));
+        }
+    }
+
+    @Test
+    void aValueInTheLocalBindingsIsMaskedToo() {
+        Rule rule = Rule.builder().build(LocalSecretRule.class);
+
+        assertHidden("123-45-6789", r -> r.run(rule, x -> 1), b -> b.mask("ssn"));
+    }
+
+    @Test
+    void aValueBoundAndQuotedInOneActionIsMasked() {
+        Rule throwing = Rule.builder().name("fetch").given(condition(() -> true)).then(action((Bindings bindings) -> {
+            bindings.bind("token", "tok-99");
+            throw new IllegalStateException("bad token tok-99");
+        })).build();
+        Rule binding = Rule.builder().name("fetch").given(condition(() -> true)).then(action((Bindings bindings) -> {
+            bindings.bind("aFailure", new IllegalStateException("bad token tok-99"));
+            bindings.bind("token", "tok-99");
+        })).build();
+
+        assertHidden("tok-99", r -> r.run(throwing, x -> 1), b -> b.mask("token"));
+        RuleTrace trace = TraceRecorder.builder().standard().values(true).mask("token").build().run(binding, x -> 1);
+        assertFalse((trace + trace.toJson()).contains("tok-99"), trace.toString());
+    }
+
+    @Test
+    void aMaskedArrayAndAMaskedConstantAreHidden() {
+        Rule rule = Rule.builder().name("login").given(condition((String[] ssns) -> {
+            throw new IllegalStateException("bad " + java.util.Arrays.toString(ssns));
+        })).build();
+        RuleSet<?> checks = RuleSet.builder().with("checks").validating()
+                .rule(Validators.pattern(Validators.value("4111-1111"), "[a-z]+").build()).build();
+
+        assertHidden("123-45", r -> r.run(rule, ssns -> new String[] {"123-45", "987-65"}), b -> b.mask("ssns"));
+        assertHidden("4111-1111", r -> r.run(checks, x -> 1), b -> b.maskType(String.class));
+    }
+
+    private static Bindings bindingsOf(String name, Object value) {
+        Bindings result = Bindings.builder().standard();
+        result.bind(name, value);
+        return result;
     }
 
     @Test
