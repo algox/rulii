@@ -156,7 +156,7 @@ drop the versions. It pins a matching set of all the rulii libraries:
         <dependency>
             <groupId>org.rulii</groupId>
             <artifactId>rulii-bom</artifactId>
-            <version>2.3.0</version>
+            <version>2.4.0</version>
             <type>pom</type>
             <scope>import</scope>
         </dependency>
@@ -592,13 +592,13 @@ be served without Spring Boot.
 <dependency>
     <groupId>org.rulii</groupId>
     <artifactId>rulii-spring</artifactId>
-    <version>2.3.0</version>
+    <version>2.4.0</version>
 </dependency>
 ```
 
 **Gradle**
 ```groovy
-implementation 'org.rulii:rulii-spring:2.3.0'
+implementation 'org.rulii:rulii-spring:2.4.0'
 ```
 
 ```java
